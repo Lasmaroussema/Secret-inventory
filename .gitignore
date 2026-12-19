@@ -1,0 +1,14 @@
+# Build artifacts
+/target/
+
+# Local SSI state must never be committed (inventory metadata + fingerprint key)
+/.ssi/
+*.db
+*.db-wal
+*.db-shm
+fingerprint.key.json
+
+# Real secrets never belong in this repository
+.env
+.env.*
+!.env.example

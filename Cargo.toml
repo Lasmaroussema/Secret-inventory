@@ -1,0 +1,78 @@
+[package]
+name = "secrets-sprawl-inventory"
+version = "0.1.0"
+edition = "2021"
+# Minimum of the dependencies pinned in Cargo.lock (the AWS SDK); 1.89 without the `aws` feature.
+rust-version = "1.94.1"
+description = "Local-first CLI to discover, correlate and govern credentials sprawled across cloud providers, Kubernetes, CI/CD and infrastructure files"
+license = "MIT OR Apache-2.0"
+readme = "README.md"
+keywords = ["security", "secrets", "inventory", "devops", "kubernetes", "aws"]
+categories = ["command-line-utilities", "development-tools"]
+
+[[bin]]
+name = "ssi"
+path = "src/main.rs"
+
+[features]
+default = ["aws"]
+# AWS connectors (Secrets Manager, Parameter Store, STS). Builds without them
+# with `cargo build --no-default-features` for a much faster, lighter build.
+aws = [
+    "dep:aws-config",
+    "dep:aws-sdk-secretsmanager",
+    "dep:aws-sdk-ssm",
+    "dep:aws-sdk-sts",
+]
+
+[dependencies]
+clap = { version = "4", features = ["derive", "env", "wrap_help"] }
+clap_complete = "4"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "process", "net", "io-util", "fs", "sync"] }
+async-trait = "0.1"
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Pinned exactly: 0.9.34+deprecated is a re-publish that would otherwise win resolution.
+serde_yaml = "=0.9.34"
+toml = "0.9"
+
+rusqlite = { version = "0.44", features = ["bundled"] }
+
+hmac = "0.12"
+sha2 = "0.10"
+base64 = "0.22"
+hex = "0.4"
+zeroize = "1"
+rand = "0.9"
+
+chrono = { version = "0.4", features = ["serde", "clock"] }
+dirs = "6"
+walkdir = "2"
+regex = "1"
+globset = "0.4"
+uuid = { version = "1", features = ["v4"] }
+
+comfy-table = "7"
+console = "0.16"
+thiserror = "2"
+csv = "1"
+
+# HTTP-based connectors (Kubernetes API, GitHub, GitLab, HashiCorp Vault).
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+
+aws-config = { version = "1", optional = true }
+aws-sdk-secretsmanager = { version = "1", optional = true }
+aws-sdk-ssm = { version = "1", optional = true }
+aws-sdk-sts = { version = "1", optional = true }
+
+[dev-dependencies]
+tempfile = "3"
+assert_cmd = "2"
+predicates = "3"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"

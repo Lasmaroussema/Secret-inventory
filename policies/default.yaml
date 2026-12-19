@@ -1,0 +1,85 @@
+# SSI default policy (v1).
+#
+# Copy it with `ssi policy default --out policies/default.yaml`, adapt it to your
+# organization and point `policy:` in ssi.yaml at your copy. Validate any change
+# with `ssi policy validate <file>`.
+
+api_version: v1
+
+description: >-
+  Baseline governance. Managed secret stores are approved everywhere, plaintext
+  files are tolerated only outside production, and production credentials must
+  have an owner and a rotation or expiration policy.
+
+# Approved storage locations per environment. A credential is approved only when
+# the storage kind it was found in is listed for its environment. Run
+# `ssi providers` for the full list of storage kinds.
+approved_storage:
+  production: [aws_secrets_manager, hashicorp_vault, kubernetes_secret, azure_key_vault, gcp_secret_manager]
+  staging: [aws_secrets_manager, hashicorp_vault, kubernetes_secret, azure_key_vault, gcp_secret_manager]
+  testing: [aws_secrets_manager, hashicorp_vault, kubernetes_secret, dotenv_file]
+  development: [aws_secrets_manager, hashicorp_vault, kubernetes_secret, ansible_vault, keystore_file, dotenv_file]
+  shared: [aws_secrets_manager, hashicorp_vault, kubernetes_secret, azure_key_vault, gcp_secret_manager]
+  unknown: [aws_secrets_manager, hashicorp_vault, kubernetes_secret, azure_key_vault, gcp_secret_manager]
+
+# Storage kind groups referenced by rules. `git_storage` lists kinds that count
+# as "stored in Git"; the filesystem connector additionally tags every
+# occurrence found inside a Git working tree with `in_git: "true"`.
+storage_classes:
+  plaintext_files: [dotenv_file, config_file, kubernetes_manifest, source_code, document, private_key_file, terraform_state]
+  git_storage: []
+  encrypted_stores: [ansible_vault, keystore_file]
+
+# Rules per environment. Keys are environments or `all`; an environment entry
+# overrides `all`, and an omitted flag keeps the `all` value.
+rules:
+  all:
+    require_approved_storage: true
+    require_owner: false
+    require_expiration_or_rotation_policy: false
+    forbid_plaintext_files: false
+    forbid_git_storage: false
+  production:
+    forbid_plaintext_files: true
+    forbid_git_storage: true
+    require_owner: true
+    require_expiration_or_rotation_policy: true
+  staging:
+    require_owner: true
+  shared:
+    require_owner: true
+
+# Organization-defined rotation deadlines. `rotation_due_at` is the last rotation
+# (or creation) plus the maximum age. An environment rule overrides a type rule.
+rotation_policy:
+  warn_before_days: 14
+  default_max_age_days: 180
+  by_type:
+    aws_access_key: 90
+    aws_secret_key: 90
+    service_account_token: 90
+    jwt: 30
+    private_key: 365
+    api_key: 365
+    token: 90
+    connection_string: 180
+    password: 90
+    generic_secret: 180
+  by_environment:
+    production: 90
+
+# Optional severity overrides per rule and environment (`default` applies to any
+# environment that is not listed). Values: critical, high, medium, low, info.
+severity:
+  unapproved_storage: { default: medium, staging: high, production: critical }
+  plaintext_storage: { default: high, production: critical }
+  git_storage: { default: low, staging: medium, production: high }
+  missing_owner: { default: low, staging: medium, production: high }
+  no_rotation_policy: { default: low, production: high }
+  rotation_overdue: { default: high }
+  obsolete_credential: { default: medium, production: high }
+  duplicate_credential: { default: medium }
+  cross_environment_duplicate: { default: medium, production: high }
+  excessive_permissions: { default: high }
+  unreferenced_secret: { default: info }
+  conflicting_ownership: { default: medium }
