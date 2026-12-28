@@ -1,0 +1,100 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            archive: ssi-x86_64-unknown-linux-gnu.tar.gz
+            binary: ssi
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            archive: ssi-aarch64-unknown-linux-gnu.tar.gz
+            binary: ssi
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            archive: ssi-aarch64-apple-darwin.tar.gz
+            binary: ssi
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+            archive: ssi-x86_64-apple-darwin.tar.gz
+            binary: ssi
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            archive: ssi-x86_64-pc-windows-msvc.zip
+            binary: ssi.exe
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Build release binary
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Smoke test binary
+        shell: bash
+        run: "./target/${{ matrix.target }}/release/${{ matrix.binary }} --version"
+
+      - name: Package archive (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          tar -czf "${{ matrix.archive }}" -C "target/${{ matrix.target }}/release" "${{ matrix.binary }}"
+
+      - name: Package archive (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "target/${{ matrix.target }}/release/${{ matrix.binary }}" -DestinationPath "${{ matrix.archive }}" -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.target }}
+          path: ${{ matrix.archive }}
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS
+        run: |
+          cd dist
+          sha256sum ssi-* | sort -k2 > SHA256SUMS
+          cat SHA256SUMS
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/ssi-*
+            dist/SHA256SUMS
+          generate_release_notes: true
