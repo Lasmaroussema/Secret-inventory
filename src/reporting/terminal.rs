@@ -1,6 +1,3 @@
-//! Terminal reports: tables and summaries. No function here ever receives a
-//! secret value; only inventory metadata.
-
 use std::io::IsTerminal;
 
 use comfy_table::{presets, Cell, Color as CellColor, ContentArrangement, Table};
@@ -13,7 +10,6 @@ use crate::models::{
 };
 use crate::output::colors;
 
-/// Whether tables may use Unicode borders: only on a terminal.
 pub fn interactive() -> bool {
     std::io::stdout().is_terminal()
 }
@@ -69,7 +65,6 @@ fn truncate(text: &str, length: usize) -> String {
     format!("{kept}…")
 }
 
-/// One row per logical credential.
 pub fn credentials_table(views: &[CredentialView]) -> Table {
     let mut table = new_table(&[
         "ID", "TYPE", "ENV", "OWNER", "COPIES", "SOURCES", "VALIDITY", "ROTATION", "RISK",
@@ -141,7 +136,6 @@ fn severity_like(level: crate::models::RiskLevel) -> crate::models::Severity {
     }
 }
 
-/// Every copy of one credential, with the workloads attached to it.
 pub fn occurrences_table(
     occurrences: &[Occurrence],
     dependencies: &[CredentialDependency],
@@ -189,7 +183,6 @@ pub fn occurrences_table(
     table
 }
 
-/// Provenance of each attribute of an occurrence.
 pub fn evidence_table(evidence: &[Evidence]) -> Table {
     let mut table = new_table(&[
         "ATTRIBUTE",
@@ -291,7 +284,6 @@ pub fn runs_table(runs: &[SourceRun]) -> Table {
     table
 }
 
-/// Key/value block used for `inspect`, `sources show` and `policy validate`.
 pub fn key_value(pairs: &[(&str, String)]) -> String {
     let width = pairs
         .iter()
@@ -320,7 +312,6 @@ fn change_rows(changes: &[crate::history::AttributeChange]) -> Vec<Vec<Cell>> {
         .collect()
 }
 
-/// Text report of a snapshot comparison.
 pub fn diff_report(report: &DiffReport) -> String {
     let mut out = String::new();
     out.push_str(&format!(
@@ -451,7 +442,6 @@ pub fn diff_report(report: &DiffReport) -> String {
     out
 }
 
-/// One line per storage kind with its description.
 pub fn storage_kinds_lines() -> String {
     storage_kinds::ALL
         .iter()

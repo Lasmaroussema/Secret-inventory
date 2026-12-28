@@ -1,9 +1,3 @@
-//! Expiration and rotation.
-//!
-//! Two independent timestamps are tracked: `expires_at` (when a credential stops
-//! working) and `rotation_due_at` (when the organization wants it replaced). A
-//! perfectly valid credential can have an overdue rotation.
-
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, Duration, Utc};
@@ -11,17 +5,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::models::common::{CredentialType, Environment, RotationStatus};
 
-/// Organization-defined rotation deadlines.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct RotationPolicy {
-    /// A rotation is `due_soon` this many days before its deadline.
     pub warn_before_days: u32,
-    /// Maximum age of any credential without a more specific rule.
     pub default_max_age_days: u32,
-    /// Maximum age per credential type (`password`, `aws_access_key`, ...).
     pub by_type: BTreeMap<String, u32>,
-    /// Maximum age per environment; overrides the type rule when both exist.
     pub by_environment: BTreeMap<String, u32>,
 }
 
@@ -52,8 +41,6 @@ impl Default for RotationPolicy {
 }
 
 impl RotationPolicy {
-    /// Maximum age for a credential. The environment rule is the stricter
-    /// organization-wide rule and wins over the type default.
     pub fn max_age(
         &self,
         credential_type: CredentialType,
@@ -72,34 +59,18 @@ impl RotationPolicy {
 pub struct Outcome {
     pub due_at: Option<DateTime<Utc>>,
     pub status: RotationStatus,
-    /// How the deadline was derived, recorded as evidence.
     pub basis: Option<String>,
-    /// The deadline counts from the modification time of the containing
-    /// resource, which is an estimate rather than a reported rotation.
     pub estimated: bool,
 }
 
-/// Timestamps known about one occurrence of a credential.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Dates {
-    /// Last rotation reported by the provider.
     pub last_rotated_at: Option<DateTime<Utc>>,
-    /// Creation of the credential or of the resource that holds it.
     pub created_at: Option<DateTime<Utc>>,
-    /// Last change of the containing resource, such as a file's modification
-    /// time. The value was written at or before that moment, so it is the most
-    /// recent time the credential can have changed: a deadline counted from it
-    /// reports `overdue` only when the credential certainly is.
     pub modified_at: Option<DateTime<Utc>>,
-    /// Provider-defined rotation interval (for example an AWS rotation rule).
     pub interval_days: Option<u32>,
 }
 
-/// Derive the rotation deadline and status.
-///
-/// The anchor is the last reported rotation, else the creation time, else the
-/// modification time of the resource. `interval_days` takes precedence over the
-/// policy.
 pub fn evaluate(
     policy: &RotationPolicy,
     credential_type: CredentialType,
@@ -159,7 +130,6 @@ pub fn evaluate(
     }
 }
 
-/// Most urgent status across the occurrences of one credential.
 pub fn worst(values: impl IntoIterator<Item = RotationStatus>) -> RotationStatus {
     use RotationStatus::*;
     values
@@ -278,7 +248,6 @@ mod tests {
             Some("resource modification + 90 days (rotation policy)")
         );
 
-        // A reported creation date is preferred over the modification time.
         let both = Dates {
             created_at: Some(at("2026-05-20T00:00:00Z")),
             ..modified

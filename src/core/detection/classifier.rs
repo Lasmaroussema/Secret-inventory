@@ -1,16 +1,3 @@
-//! Classification of key/value pairs and blobs into typed credentials.
-//!
-//! Two signals decide whether a value is a credential:
-//!
-//! 1. **Key name.** `DB_PASSWORD`, `aws_secret_access_key`, `client-key-data`:
-//!    the whole value is the secret. This is the primary signal for dotenv and
-//!    structured files and needs no entropy estimation.
-//! 2. **Value format.** A GitHub token, a JWT, a PEM private key or a URL with an
-//!    embedded password is recognized wherever it appears.
-//!
-//! Placeholders (`changeme`, `<your-key>`, documented example keys) and variable
-//! references (`${VAR}`) are recognized and never treated as real secrets.
-
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
@@ -25,23 +12,18 @@ use super::rules::Detector;
 use super::structured;
 use crate::models::common::{Confidence, CredentialType};
 
-/// A value classified as a credential. `secret` is plaintext and zeroed on drop.
 #[derive(Clone, Debug)]
 pub struct Classified {
-    /// Locator of the value inside its resource, for example `/services/db/environment/DB_PASSWORD`.
     pub field: String,
     pub secret: Zeroizing<String>,
     pub credential_type: CredentialType,
-    /// Unredacted identifier such as a user name; callers redact it before storage.
     pub identity_hint: Option<String>,
     pub is_placeholder: bool,
-    /// `key-name`, `pattern` or `docker-auth`.
     pub method: &'static str,
     pub confidence: Confidence,
     pub metadata: BTreeMap<String, String>,
 }
 
-/// Tokens that make a key name look like it holds a secret.
 const SECRET_TOKENS: &[&str] = &[
     "password",
     "passwd",
@@ -63,7 +45,6 @@ const SECRET_TOKENS: &[&str] = &[
     "authorization",
 ];
 
-/// `key` and `auth` only count when combined with one of these.
 const KEY_MODIFIERS: &[&str] = &[
     "api",
     "access",
@@ -107,8 +88,6 @@ const AUTH_MODIFIERS: &[&str] = &[
     "basic", "bearer", "token", "key", "header", "client", "docker", "registry", "proxy",
 ];
 
-/// Tokens that turn a secret-looking key into a reference: `secret_name`,
-/// `password_file`, `token_url` hold locations and identifiers, not secrets.
 const NEGATING_TOKENS: &[&str] = &[
     "name",
     "names",
@@ -164,12 +143,10 @@ const NEGATING_TOKENS: &[&str] = &[
     "comment",
     "description",
     "desc",
-    // `imagePullSecrets`, `secretStore`: lists of names and stores, never values.
     "pull",
     "store",
 ];
 
-/// Exact values that are examples rather than real secrets.
 const PLACEHOLDER_VALUES: &[&str] = &[
     "changeme",
     "change_me",
@@ -221,7 +198,6 @@ const PLACEHOLDER_VALUES: &[&str] = &[
     "myapikey",
 ];
 
-/// Values that start with one of these are templates, never secrets.
 const PLACEHOLDER_PREFIXES: &[&str] = &[
     "<",
     "your_",
@@ -242,7 +218,6 @@ const PLACEHOLDER_PREFIXES: &[&str] = &[
     "****",
 ];
 
-/// Documented example credentials that look real to pattern matching.
 const DOCUMENTED_EXAMPLES: &[&str] = &[
     "AKIAIOSFODNN7EXAMPLE",
     "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
@@ -258,8 +233,6 @@ fn env_reference() -> &'static Regex {
     })
 }
 
-/// Whether `value` is a template or example rather than a real secret. This is
-/// broad on purpose: it gates generic pattern matches and structured-file values.
 pub fn is_placeholder(value: &str) -> bool {
     let value = value.trim();
     if value.is_empty() || is_documented_example(value) {
@@ -282,8 +255,6 @@ pub fn is_placeholder(value: &str) -> bool {
     value.len() >= 3 && value.chars().all(|character| character == first)
 }
 
-/// A redaction such as `****`, `xxxx`, `----` or `____`: nothing but fill characters.
-/// PEM headers start with dashes too, so only whole-value fills count.
 fn is_fill(value: &str) -> bool {
     value.len() >= 3
         && value
@@ -291,9 +262,6 @@ fn is_fill(value: &str) -> bool {
             .all(|character| matches!(character, '*' | 'x' | '-' | '_' | '.' | '<' | '>'))
 }
 
-/// Whether `value` is a credential published in provider documentation. These
-/// look real to pattern matching but are known not to be secrets, so SSI keeps
-/// them in the inventory flagged as placeholders instead of raising findings.
 pub fn is_documented_example(value: &str) -> bool {
     let value = value.trim();
     DOCUMENTED_EXAMPLES.iter().any(|example| *example == value)
@@ -301,14 +269,10 @@ pub fn is_documented_example(value: &str) -> bool {
         || value == "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
 }
 
-/// Whether `value` is a reference to another variable (`${DB_PASSWORD}`, `%VAR%`,
-/// `{{ secret }}`, `secretKeyRef("x")`) rather than a secret itself.
 pub fn is_env_reference(value: &str) -> bool {
     env_reference().is_match(value.trim())
 }
 
-/// Tokens of a key name, splitting on punctuation and camelCase boundaries:
-/// `secretKeyRef` -> `secret, key, ref`.
 fn key_tokens(key: &str) -> Vec<String> {
     let mut normalized = String::with_capacity(key.len() + 8);
     let mut previous: Option<char> = None;
@@ -326,7 +290,6 @@ fn key_tokens(key: &str) -> Vec<String> {
     crate::util::split_tokens(&normalized)
 }
 
-/// Whether a key name signals that its value is a secret.
 pub fn key_is_secret_like(key: &str) -> bool {
     let tokens = key_tokens(key);
     if tokens.is_empty() {
@@ -338,7 +301,6 @@ pub fn key_is_secret_like(key: &str) -> bool {
     {
         return false;
     }
-    // Compound tokens such as `apikey` or `privatekey` already carry their modifier.
     let direct = tokens
         .iter()
         .any(|token| SECRET_TOKENS.contains(&token.as_str()));
@@ -361,7 +323,6 @@ pub fn key_is_secret_like(key: &str) -> bool {
     direct || modified
 }
 
-/// Best guess of the credential type from a secret-looking key name.
 pub fn type_for_key(key: &str) -> CredentialType {
     let joined = key_tokens(key).join("_");
     if joined.contains("aws") && joined.contains("secret") {
@@ -392,8 +353,6 @@ pub fn type_for_key(key: &str) -> CredentialType {
     CredentialType::GenericSecret
 }
 
-/// Entropy gate for the generic assignment rule. Code contains many assignments
-/// to secret-looking names whose values are identifiers, references or URLs.
 pub fn looks_like_secret(value: &str) -> bool {
     if value.len() < 8 || value.len() > 256 {
         return false;
@@ -453,7 +412,6 @@ pub fn looks_like_secret(value: &str) -> bool {
     shannon_entropy(value) >= 3.0
 }
 
-/// Shannon entropy in bits per character.
 fn shannon_entropy(text: &str) -> f64 {
     let mut counts = [0usize; 256];
     for byte in text.as_bytes() {
@@ -470,7 +428,6 @@ fn shannon_entropy(text: &str) -> f64 {
         .sum()
 }
 
-/// Metadata derived from a known credential format.
 fn pattern_metadata(rule_id: &str, value: &str) -> BTreeMap<String, String> {
     let mut metadata = BTreeMap::new();
     metadata.insert("detected_by".to_string(), rule_id.to_string());
@@ -511,7 +468,6 @@ fn pattern_metadata(rule_id: &str, value: &str) -> BTreeMap<String, String> {
     metadata
 }
 
-/// Expiry and issue time of a JWT, read from its payload without verifying the signature.
 pub fn jwt_claims(token: &str) -> Option<BTreeMap<String, String>> {
     let payload = token.split('.').nth(1)?;
     let decoded = URL_SAFE_NO_PAD.decode(payload).ok()?;
@@ -530,7 +486,6 @@ pub fn jwt_claims(token: &str) -> Option<BTreeMap<String, String>> {
     Some(metadata)
 }
 
-/// `auth` values in Docker configuration carry base64(`user:password`).
 fn docker_auth(field: &str, value: &str) -> Option<Classified> {
     let decoded = Zeroizing::new(String::from_utf8(BASE64.decode(value).ok()?).ok()?);
     let (user, password) = decoded.split_once(':')?;
@@ -570,8 +525,6 @@ fn classified(
     }
 }
 
-/// Classify a single key/value pair. Returns multiple results only when the value
-/// is not a secret itself but contains well-known credential formats.
 pub fn classify_leaf(
     field: &str,
     key: &str,
@@ -583,8 +536,6 @@ pub fn classify_leaf(
     if value.is_empty() || is_env_reference(value) {
         return Vec::new();
     }
-    // `is_placeholder` on the result means "documented example"; broad placeholder
-    // words are either dropped (`!keep_placeholders`) or kept as real, if weak, values.
     if is_placeholder(value) && !keep_placeholders {
         return Vec::new();
     }
@@ -597,9 +548,6 @@ pub fn classify_leaf(
     }
 
     let strong = detector.scan_strong(value);
-    // A full-value match of a known credential format. An access key id is an
-    // identifier rather than a secret, but it is inventoried too: it is half of
-    // a key pair and the connector pairs it with its secret key.
     let whole = strong
         .iter()
         .find(|found| found.start == 0 && found.end == value.len());
@@ -610,7 +558,6 @@ pub fn classify_leaf(
             metadata.insert("key".to_string(), key.to_string());
         }
         return match whole {
-            // The whole value is a credential, typed by its format.
             Some(found) => {
                 let mut metadata = pattern_metadata(found.rule_id, value);
                 metadata.extend(metadata_key(key));
@@ -634,7 +581,6 @@ pub fn classify_leaf(
         };
     }
 
-    // The key name is not secret-looking: only a complete well-known credential counts.
     if let Some(found) = whole {
         return vec![classified(
             field,
@@ -664,7 +610,6 @@ fn scalar_text(value: &Value) -> Option<String> {
     }
 }
 
-/// Key name of a JSON-pointer-like path: the last segment without its array index.
 fn leaf_key(path: &str) -> String {
     let last = path.rsplit('/').next().unwrap_or("");
     match last.find('[') {
@@ -673,8 +618,6 @@ fn leaf_key(path: &str) -> String {
     }
 }
 
-/// Classify every scalar of a JSON tree. `prefix` locates the tree inside its
-/// resource; each result's `field` is a JSON-pointer-like path under it.
 pub fn walk_json(
     prefix: &str,
     value: &Value,
@@ -742,14 +685,6 @@ fn walk(
     }
 }
 
-/// Classify a blob stored as one value: a JSON document, a YAML document, an
-/// dotenv listing, a PEM key or a single secret. Used for Kubernetes Secret keys,
-/// cloud secret payloads and Terraform state attributes.
-///
-/// `force` marks contexts where the container itself guarantees the value is
-/// secret material (an AWS SecureString, a Secrets Manager payload): a bare
-/// scalar that matches no key-name or format rule is then kept as a generic
-/// secret instead of being dropped.
 pub fn classify_blob(field: &str, blob: &str, detector: &Detector, force: bool) -> Vec<Classified> {
     let trimmed = blob.trim();
     if trimmed.is_empty() || is_env_reference(trimmed) {
@@ -957,7 +892,6 @@ mod tests {
 
     #[test]
     fn jwt_claims_are_decoded() {
-        // Header {"alg":"none"} and payload {"exp": 1900000000} encoded as base64url.
         let token = "eyJhbGciOiJub25lIn0.eyJleHAiOjE5MDAwMDAwMDB9.c2ln";
         let claims = jwt_claims(token).unwrap();
         assert_eq!(

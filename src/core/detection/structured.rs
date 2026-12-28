@@ -1,12 +1,8 @@
-//! Parsers that turn structured configuration files into a generic JSON tree, so
-//! one walker can classify YAML, JSON, TOMl and INI alike.
-
 use std::sync::OnceLock;
 
 use regex::Regex;
 use serde_json::{json, Map, Value};
 
-/// Structured formats the filesystem connector parses natively.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
     Json,
@@ -36,8 +32,6 @@ impl Format {
     }
 }
 
-/// Parse `text` into a JSON tree. The error is a generic message: parser errors can
-/// quote the offending line, which may itself contain a secret.
 pub fn parse_text(text: &str, format: Format) -> Result<Value, String> {
     match format {
         Format::Json => serde_json::from_str(text).map_err(|_| "invalid JSON".to_string()),
@@ -53,8 +47,6 @@ pub fn parse_text(text: &str, format: Format) -> Result<Value, String> {
     }
 }
 
-/// Parse every document of a (possibly multi-document) YAML text.
-/// Returns the documents and the number of documents that failed to parse.
 pub fn parse_yaml_documents(text: &str) -> (Vec<Value>, usize) {
     let mut documents = Vec::new();
     let mut failed = 0;
@@ -72,7 +64,6 @@ pub fn parse_yaml_documents(text: &str) -> (Vec<Value>, usize) {
     (documents, failed)
 }
 
-/// Parse a single YAML document into JSON.
 pub fn parse_yaml(text: &str) -> Option<Value> {
     let value = serde_yaml::from_str::<serde_yaml::Value>(text).ok()?;
     let value = yaml_to_json(&value);
@@ -110,8 +101,6 @@ fn split_yaml_documents(text: &str) -> Vec<String> {
     documents
 }
 
-/// Convert a YAML value to JSON. Tagged values (`!Ref`, `!Sub`) are dropped: they
-/// are references, not secret material.
 pub fn yaml_to_json(value: &serde_yaml::Value) -> Value {
     match value {
         serde_yaml::Value::Null => Value::Null,
@@ -147,7 +136,6 @@ pub fn yaml_to_json(value: &serde_yaml::Value) -> Value {
     }
 }
 
-/// Convert a TOML value to JSON.
 pub fn toml_to_json(value: &toml::Value) -> Value {
     match value {
         toml::Value::String(text) => json!(text),
@@ -165,8 +153,6 @@ pub fn toml_to_json(value: &toml::Value) -> Value {
     }
 }
 
-/// Minimal INI / properties parser: `[section]` headers and `key = value` lines.
-/// Keys keep their dots (`spring.datasource.password`), which carries the naming signal.
 pub fn parse_ini(text: &str) -> Value {
     let mut root = Map::new();
     let mut section: Option<String> = None;
@@ -229,9 +215,6 @@ fn split_key_value(line: &str) -> Option<(String, String)> {
     None
 }
 
-/// Heuristic: does this text look like a YAML mapping or list rather than prose?
-/// It only gates a parse attempt, so false positives are harmless: the result is
-/// used only when it parses to a mapping or a list.
 pub fn looks_like_yaml(text: &str) -> bool {
     static KEY_LINE: OnceLock<Regex> = OnceLock::new();
     let key_line = KEY_LINE

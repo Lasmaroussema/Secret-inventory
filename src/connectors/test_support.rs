@@ -1,19 +1,11 @@
-//! Test-only mock HTTP API. It lets the HTTP connectors be exercised end to end
-//! (authentication, pagination, error mapping) without real credentials.
-
 #![allow(dead_code)]
 
 use std::sync::{Arc, Mutex};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-/// Largest request head and body kept, in bytes.
 const MAX_REQUEST: usize = 1 << 20;
 
-/// One response. A request matches when the method and the path prefix match,
-/// it carries every header of [`Route::when_header`] and its body contains every
-/// string of [`Route::when_body`]. When several routes match, the most specific
-/// one wins: the most conditions first, then the longest path.
 #[derive(Clone)]
 pub struct Route {
     pub method: &'static str,
@@ -49,26 +41,22 @@ impl Route {
         self
     }
 
-    /// Add a header to the response.
     pub fn header(mut self, name: &'static str, value: impl Into<String>) -> Route {
         self.headers.push((name, value.into()));
         self
     }
 
-    /// Require a request header (its name is matched case-insensitively).
     pub fn when_header(mut self, name: &str, value: &str) -> Route {
         self.required_headers
             .push((name.to_string(), value.to_string()));
         self
     }
 
-    /// Require the request body to contain `needle`.
     pub fn when_body(mut self, needle: &str) -> Route {
         self.required_body.push(needle.to_string());
         self
     }
 
-    /// Content type of the response. The default is `application/json`.
     pub fn content_type(mut self, content_type: &str) -> Route {
         self.content_type = Some(content_type.to_string());
         self
@@ -95,12 +83,9 @@ impl Route {
     }
 }
 
-/// A running mock server.
 pub struct MockApi {
     pub base_url: String,
-    /// Requests received so far, as `METHOD path?query`.
     pub hits: Arc<Mutex<Vec<String>>>,
-    /// The body of each request, at the same index as `hits`.
     pub bodies: Arc<Mutex<Vec<String>>>,
     task: tokio::task::JoinHandle<()>,
 }
@@ -124,7 +109,6 @@ impl MockApi {
                 tokio::spawn(async move {
                     let mut request = Vec::new();
                     let mut buffer = [0u8; 4096];
-                    // Read the request head, then the body when `Content-Length` announces one.
                     let head_end = loop {
                         if let Some(position) =
                             request.windows(4).position(|window| window == b"\r\n\r\n")
@@ -206,7 +190,6 @@ impl MockApi {
     }
 }
 
-/// Value of a request header, or `None` when it is absent.
 fn header_value<'a>(head: &'a str, name: &str) -> Option<&'a str> {
     head.split("\r\n").skip(1).find_map(|line| {
         let (field, value) = line.split_once(':')?;
@@ -227,7 +210,6 @@ fn reason(status: u16) -> &'static str {
     }
 }
 
-/// Build a `ScanContext` for connector tests.
 pub fn scan_context(
     detector: &'static crate::core::detection::Detector,
 ) -> crate::connectors::base::ScanContext<'static> {
@@ -238,7 +220,6 @@ pub fn scan_context(
     }
 }
 
-/// A source with the given provider and options.
 pub fn source(
     name: &str,
     provider: &str,

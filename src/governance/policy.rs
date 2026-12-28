@@ -1,9 +1,3 @@
-//! Policy-as-code: schema, loading, validation and approved-storage evaluation.
-//!
-//! Policies are plain YAML, evaluated locally and deterministically. Every
-//! unknown key, environment, storage kind or rule name is rejected so that a
-//! typo cannot silently disable a control.
-
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -16,18 +10,13 @@ use crate::util::sha256_hex;
 
 pub const API_VERSION: &str = "v1";
 
-/// The embedded baseline policy; `ssi policy default` prints it.
 pub const DEFAULT_POLICY: &str = include_str!("../../policies/default.yaml");
 
-/// Storage kind groups referenced by rules.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct StorageClasses {
-    /// Kinds that hold the credential in readable form.
     pub plaintext_files: Vec<String>,
-    /// Kinds that count as "stored in Git".
     pub git_storage: Vec<String>,
-    /// Kinds that hold the credential encrypted at rest.
     pub encrypted_stores: Vec<String>,
 }
 
@@ -41,8 +30,6 @@ impl Default for StorageClasses {
     }
 }
 
-/// Rule switches. `None` means "inherit", which is what lets an environment
-/// entry override only the flags it cares about.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct RuleSet {
@@ -53,7 +40,6 @@ pub struct RuleSet {
     pub require_approved_storage: Option<bool>,
 }
 
-/// Rules in effect for one environment, with inheritance resolved.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EffectiveRules {
     pub forbid_plaintext_files: bool,
@@ -63,7 +49,6 @@ pub struct EffectiveRules {
     pub require_approved_storage: bool,
 }
 
-/// A complete policy document.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Policy {
@@ -77,7 +62,6 @@ pub struct Policy {
     pub rules: BTreeMap<String, RuleSet>,
     #[serde(default)]
     pub rotation_policy: RotationPolicy,
-    /// rule name -> environment (or `default`) -> severity.
     #[serde(default)]
     pub severity: BTreeMap<String, BTreeMap<String, Severity>>,
 }
@@ -106,7 +90,6 @@ impl Policy {
                 base.require_expiration_or_rotation_policy,
                 false,
             ),
-            // Unapproved storage is flagged by default whenever a policy is evaluated.
             require_approved_storage: merge(
                 specific.require_approved_storage,
                 base.require_approved_storage,
@@ -115,8 +98,6 @@ impl Policy {
         }
     }
 
-    /// Approved storage kinds for an environment, or `None` when the policy
-    /// does not define the environment.
     pub fn approved_for(&self, environment: Environment) -> Option<&Vec<String>> {
         self.approved_storage.get(environment.as_str())
     }
@@ -126,7 +107,6 @@ impl Policy {
             .is_some_and(|kinds| kinds.iter().any(|kind| kind == storage_kind))
     }
 
-    /// Severity of a rule in an environment: the override, else the rule default.
     pub fn severity(&self, rule: &str, environment: Environment) -> Severity {
         self.severity
             .get(rule)
@@ -139,7 +119,6 @@ impl Policy {
             .unwrap_or_else(|| super::risk_engine::default_severity(rule, environment))
     }
 
-    /// Semantic validation; collects every problem so they can be fixed in one pass.
     pub fn validate(&self) -> Result<()> {
         let mut errors = Vec::new();
         if self.api_version != API_VERSION {
@@ -170,7 +149,6 @@ impl Policy {
         ] {
             check_kinds(&mut errors, &format!("storage_classes.{name}"), kinds);
         }
-        // A requirement that cannot match anything is almost certainly a mistake.
         for environment in Environment::ALL {
             if self.rules_for(*environment).forbid_plaintext_files
                 && self.storage_classes.plaintext_files.is_empty()
@@ -262,17 +240,14 @@ fn check_kinds(errors: &mut Vec<String>, field: &str, kinds: &[String]) {
     }
 }
 
-/// A policy together with where it came from.
 #[derive(Clone, Debug)]
 pub struct Loaded {
     pub policy: Policy,
-    /// Path as recorded on audits; `<default>` for the embedded policy.
     pub path: String,
     pub sha256: String,
 }
 
 impl Loaded {
-    /// The embedded default policy.
     pub fn embedded() -> Result<Loaded> {
         let policy = parse(DEFAULT_POLICY)?;
         Ok(Loaded {
@@ -294,7 +269,6 @@ impl Loaded {
     }
 }
 
-/// Parse and validate a policy document.
 pub fn parse(text: &str) -> Result<Policy> {
     let policy: Policy = serde_yaml::from_str(text)
         .map_err(|error| Error::Policy(format!("invalid YAML: {error}")))?;
@@ -397,7 +371,6 @@ mod tests {
                 && error.contains("`storage_classes.plaintext_files` is empty"),
             "{error}"
         );
-        // Naming the kinds that count as plaintext makes the same rules valid.
         parse(&format!(
             "api_version: v1\n{rules}storage_classes:\n  plaintext_files: [dotenv_file]\n"
         ))

@@ -1,13 +1,3 @@
-//! HashiCorp Vault connector (KV v2).
-//!
-//! Secrets are listed recursively through the metadata endpoints. Metadata
-//! discovery reads creation time, version state and custom metadata; values are
-//! only read with `read_values: true`. Every request is a `LIST` or `GET`.
-//!
-//! Required policy (read-only): `list` on `<mount>/metadata/*`,
-//! `read` on `<mount>/metadata/*` and `auth/token/lookup-self`; add `read` on
-//! `<mount>/data/*` to read values.
-
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -28,7 +18,6 @@ use crate::models::common::storage_kinds::HASHICORP_VAULT;
 use crate::models::common::{Confidence, CredentialType, OccurrenceKind};
 use crate::models::{Evidence, RawOccurrence, Source};
 
-/// Maximum directory nesting traversed.
 const MAX_DEPTH: usize = 32;
 
 pub struct VaultConnector {
@@ -96,7 +85,6 @@ impl VaultConnector {
         }
     }
 
-    /// Depth-first listing of every secret path under `path`.
     fn walk<'a>(
         &'a self,
         client: &'a reqwest::Client,
@@ -182,12 +170,10 @@ impl VaultConnector {
     }
 }
 
-/// Maximum age implied by a Vault duration such as `720h`, in whole days.
 fn duration_days(text: &str) -> Option<u32> {
     let mut hours = 0.0f64;
     let mut number = String::new();
     let mut unit = String::new();
-    // The sentinel flushes the last component.
     for character in format!("{}#", text.trim()).chars() {
         if character.is_ascii_digit() || character == '.' {
             if !unit.is_empty() {
@@ -435,7 +421,6 @@ mod tests {
     use crate::connectors::test_support::{scan_context, source, MockApi, Route};
     use serde_json::json;
 
-    /// Metadata-mode routes: listing (LIST) and metadata (GET).
     fn metadata_routes() -> Vec<Route> {
         vec![
             Route::get(

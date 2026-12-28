@@ -1,8 +1,3 @@
-//! Typed access to the inventory database. All SQL lives here.
-//!
-//! Every function takes an open [`Connection`] so callers control transaction
-//! boundaries, and every row is mapped back into a model type.
-
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
@@ -61,9 +56,6 @@ fn enum_value<T>(
     Ok(parse(&text).unwrap_or(default))
 }
 
-// ---------------------------------------------------------------- fingerprint keys
-
-/// Record a fingerprint key and make it the active one. Returns whether it was new.
 pub fn register_key(conn: &Connection, key_id: &str, now: &DateTime<Utc>) -> Result<bool> {
     let created = conn.execute(
         "INSERT OR IGNORE INTO fingerprint_keys (key_id, created_at, is_active) VALUES (?1, ?2, 0)",
@@ -86,7 +78,6 @@ pub fn active_key_id(conn: &Connection) -> Result<Option<String>> {
         .optional()?)
 }
 
-/// All keys: `(key_id, active, created_at)`, newest first.
 pub fn list_keys(conn: &Connection) -> Result<Vec<(String, bool, DateTime<Utc>)>> {
     let mut statement =
         conn.prepare("SELECT key_id, is_active, created_at FROM fingerprint_keys ORDER BY created_at DESC, key_id")?;
@@ -109,7 +100,6 @@ pub fn list_keys(conn: &Connection) -> Result<Vec<(String, bool, DateTime<Utc>)>
     Ok(keys)
 }
 
-/// Credentials fingerprinted with a key other than the active one (after a rotation).
 pub fn other_key_credential_count(conn: &Connection, active_key_id: &str) -> Result<usize> {
     let count: i64 = conn.query_row(
         "SELECT COUNT(*) FROM credentials WHERE fingerprint_key_id != ?1",
@@ -118,8 +108,6 @@ pub fn other_key_credential_count(conn: &Connection, active_key_id: &str) -> Res
     )?;
     Ok(count as usize)
 }
-
-// ---------------------------------------------------------------------- sources
 
 pub fn upsert_source(conn: &Connection, source: &Source, now: &DateTime<Utc>) -> Result<()> {
     let options = serde_json::to_string(&source.options)?;
@@ -190,8 +178,6 @@ pub fn delete_source(conn: &Connection, name: &str) -> Result<bool> {
     Ok(conn.execute("DELETE FROM sources WHERE name = ?1", params![name])? > 0)
 }
 
-// ----------------------------------------------------------------------- scans
-
 pub fn begin_scan(
     conn: &Connection,
     key_id: &str,
@@ -251,7 +237,6 @@ pub fn require_scan(conn: &Connection, scan_id: i64) -> Result<Scan> {
     get_scan(conn, scan_id)?.ok_or_else(|| Error::NotFound(format!("scan {scan_id}")))
 }
 
-/// Newest scans first, whatever their status.
 pub fn recent_scans(conn: &Connection, limit: usize) -> Result<Vec<Scan>> {
     let mut statement = conn.prepare("SELECT * FROM scans ORDER BY id DESC LIMIT ?1")?;
     let rows = statement.query_map(params![limit as i64], scan_from_row)?;
@@ -259,7 +244,6 @@ pub fn recent_scans(conn: &Connection, limit: usize) -> Result<Vec<Scan>> {
         .map_err(Into::into)
 }
 
-/// Newest scans that hold an inventory snapshot (completed or partial).
 pub fn snapshot_scans(conn: &Connection, limit: usize) -> Result<Vec<Scan>> {
     let mut statement = conn.prepare(
         "SELECT * FROM scans WHERE status IN ('completed', 'partial') ORDER BY id DESC LIMIT ?1",
@@ -317,8 +301,6 @@ pub fn source_runs(conn: &Connection, scan_id: i64) -> Result<Vec<SourceRun>> {
         .map_err(Into::into)
 }
 
-// ------------------------------------------------------------------- inventory
-
 const OCCURRENCE_COLUMNS: &str = "scan_id, occ_key, credential_id, kind, identity_basis, provider, source, \
      storage_kind, resource_type, resource_id, location, field, credential_type, identity_hint, \
      is_placeholder, environment, environment_source, owner, owner_status, owner_source, tags_json, \
@@ -373,16 +355,12 @@ fn occurrence_params(scan_id: i64, o: &Occurrence) -> Vec<Box<dyn rusqlite::ToSq
     ]
 }
 
-/// Store the observations of one connector run. Credentials are upserted (keeping
-/// the most specific type and the earliest discovery time); occurrences are
-/// append-only per scan.
 pub fn store_occurrences(
     conn: &Connection,
     key_id: &str,
     occurrences: &[NewOccurrence],
     now: &DateTime<Utc>,
 ) -> Result<()> {
-    // SSI uses the connection from one thread at a time, so an unchecked transaction is safe here.
     let transaction = conn.unchecked_transaction()?;
     let mut known: HashMap<String, (String, CredentialType)> = HashMap::new();
     {
@@ -522,7 +500,6 @@ pub fn occurrences_for_scan(conn: &Connection, scan_id: i64) -> Result<Vec<Occur
         .map_err(Into::into)
 }
 
-/// Every observation of a credential across all scans, oldest first.
 pub fn occurrences_of_credential(
     conn: &Connection,
     credential_id: &str,
@@ -557,7 +534,6 @@ fn credential_from_row(row: &Row) -> rusqlite::Result<Credential> {
     })
 }
 
-/// Credentials present in a scan.
 pub fn credentials_for_scan(conn: &Connection, scan_id: i64) -> Result<Vec<Credential>> {
     let mut statement = conn.prepare(
         "SELECT DISTINCT c.* FROM credentials c
@@ -569,7 +545,6 @@ pub fn credentials_for_scan(conn: &Connection, scan_id: i64) -> Result<Vec<Crede
         .map_err(Into::into)
 }
 
-/// Ids of every credential in the database.
 pub fn known_credential_ids(conn: &Connection) -> Result<std::collections::HashSet<String>> {
     let mut statement = conn.prepare("SELECT id FROM credentials")?;
     let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
@@ -587,7 +562,6 @@ pub fn credential_by_id(conn: &Connection, id: &str) -> Result<Option<Credential
     .map_err(Into::into)
 }
 
-/// Credentials whose id starts with `prefix`, for convenient `ssi inspect cred-ab12`.
 pub fn credentials_by_prefix(conn: &Connection, prefix: &str) -> Result<Vec<Credential>> {
     let pattern = format!("{}%", prefix.to_ascii_lowercase());
     let mut statement = conn.prepare("SELECT * FROM credentials WHERE id LIKE ?1 ORDER BY id")?;
@@ -596,10 +570,7 @@ pub fn credentials_by_prefix(conn: &Connection, prefix: &str) -> Result<Vec<Cred
         .map_err(Into::into)
 }
 
-// ----------------------------------------------------------------- dependencies
-
 pub fn store_dependencies(conn: &Connection, dependencies: &[CredentialDependency]) -> Result<()> {
-    // SSI uses the connection from one thread at a time, so an unchecked transaction is safe here.
     let transaction = conn.unchecked_transaction()?;
     for dependency in dependencies {
         let item = &dependency.dependency;
@@ -662,8 +633,6 @@ pub fn dependencies_of_credential(
         .map_err(Into::into)
 }
 
-// ------------------------------------------------------------- audits, findings
-
 pub fn create_audit(conn: &Connection, audit: &Audit) -> Result<i64> {
     conn.execute(
         "INSERT INTO audits (scan_id, policy_path, policy_sha256, created_at, occurrences_evaluated, credentials_evaluated, critical, high, medium, low, info)
@@ -686,7 +655,6 @@ pub fn create_audit(conn: &Connection, audit: &Audit) -> Result<i64> {
 }
 
 pub fn insert_findings(conn: &Connection, audit_id: i64, findings: &[Finding]) -> Result<()> {
-    // SSI uses the connection from one thread at a time, so an unchecked transaction is safe here.
     let transaction = conn.unchecked_transaction()?;
     for finding in findings {
         transaction.execute(
@@ -766,8 +734,6 @@ pub fn findings_for_audit(conn: &Connection, audit_id: i64) -> Result<Vec<Findin
     rows.collect::<rusqlite::Result<Vec<_>>>()
         .map_err(Into::into)
 }
-
-// ------------------------------------------------------------------- audit log
 
 pub fn add_log(
     conn: &Connection,

@@ -1,15 +1,7 @@
-//! Validity.
-//!
-//! Validity checks are provider-specific, opt-in and non-destructive. SSI never
-//! confuses the *availability* of metadata with actual validity: a future
-//! expiry date does not make a credential `valid`, only a real check does, and
-//! every validity value records its basis.
-
 use chrono::{DateTime, Utc};
 
 use crate::models::common::{OccurrenceKind, Validity, ValidityBasis};
 
-/// Validity derived from metadata observed during discovery.
 pub fn from_metadata(
     kind: OccurrenceKind,
     expires_at: Option<DateTime<Utc>>,
@@ -24,13 +16,10 @@ pub fn from_metadata(
             ValidityBasis::Metadata,
             Some("expiry-metadata"),
         ),
-        // A future expiry only bounds validity; it does not prove it.
         _ => (Validity::Unknown, ValidityBasis::None, None),
     }
 }
 
-/// Combine the validity of several occurrences into one value: the most
-/// definitive (and most conservative) result wins.
 pub fn merge(
     values: impl IntoIterator<Item = (Validity, ValidityBasis)>,
 ) -> (Validity, ValidityBasis) {
@@ -51,7 +40,6 @@ pub fn merge(
         .unwrap_or((Validity::Unknown, ValidityBasis::None))
 }
 
-/// Result of an opt-in network verification.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Verification {
     pub validity: Validity,
@@ -59,8 +47,6 @@ pub struct Verification {
     pub detail: String,
 }
 
-/// API endpoints used for verification; overridable for testing and for
-/// self-hosted instances.
 #[derive(Clone, Debug)]
 pub struct Endpoints {
     pub github_api: String,
@@ -78,7 +64,6 @@ impl Default for Endpoints {
     }
 }
 
-/// Whether SSI knows how to verify this credential online.
 pub fn is_supported(secret: &str) -> bool {
     provider_for(secret).is_some()
 }
@@ -99,10 +84,6 @@ fn provider_for(secret: &str) -> Option<&'static str> {
     }
 }
 
-/// Verify a credential against its provider with a single read-only request.
-/// Returns `None` when the provider cannot confirm either way (rate limiting,
-/// missing scopes, network errors): an inconclusive check never becomes a
-/// `valid` or `invalid` verdict.
 pub async fn verify(
     secret: &str,
     http: &reqwest::Client,
@@ -219,7 +200,6 @@ mod tests {
         assert_eq!(provider_for("AKIAIOSFODNN7EXAMPLE"), None);
     }
 
-    /// Minimal mock provider: answers 200, 401 or 403 for every request.
     async fn mock(status: u16) -> (String, tokio::task::JoinHandle<()>) {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

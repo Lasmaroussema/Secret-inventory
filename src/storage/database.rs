@@ -1,5 +1,3 @@
-//! SQLite storage: connection handling and schema migrations.
-
 use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
@@ -8,8 +6,6 @@ use crate::error::{Error, Result};
 
 pub const DB_FILE: &str = "ssi.db";
 
-/// Ordered schema migrations. Each runs once, inside a transaction, and the
-/// `user_version` pragma records the applied version.
 const MIGRATIONS: &[&str] = &[include_str!("../../migrations/001_init.sql")];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -20,7 +16,6 @@ pub struct Database {
 }
 
 impl Database {
-    /// Open an existing database. Fails when SSI has not been initialized.
     pub fn open(data_dir: &Path) -> Result<Self> {
         let path = data_dir.join(DB_FILE);
         if !path.is_file() {
@@ -35,7 +30,6 @@ impl Database {
         Ok(database)
     }
 
-    /// Create the database if needed and bring the schema up to date.
     pub fn create(data_dir: &Path) -> Result<Self> {
         std::fs::create_dir_all(data_dir)?;
         let path = data_dir.join(DB_FILE);
@@ -89,8 +83,6 @@ impl Database {
     }
 }
 
-/// The inventory holds sensitive metadata: restrict it to the owner where POSIX
-/// permissions exist. On Windows the file inherits the user profile ACLs.
 fn restrict_permissions(path: &Path) {
     #[cfg(unix)]
     {

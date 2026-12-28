@@ -1,13 +1,8 @@
-//! Machine-readable exports: JSON (with fingerprint redaction), CSV, SARIF 2.1.0
-//! and graph representations. Inventory metadata is sensitive: by default
-//! fingerprints are truncated; identifiers were redacted upstream.
-
 use serde_json::{json, Value};
 
 use crate::governance::risk_engine;
 use crate::models::{CredentialDependency, CredentialView, Finding, Occurrence};
 
-/// Replace full fingerprints with truncated ones throughout a JSON document.
 pub fn redact_fingerprints(value: &mut Value) {
     match value {
         Value::Object(map) => {
@@ -53,7 +48,6 @@ fn timestamp(value: Option<chrono::DateTime<chrono::Utc>>) -> String {
         .unwrap_or_default()
 }
 
-/// Inventory of a snapshot as JSON.
 pub fn inventory_json(
     views: &[CredentialView],
     dependencies: &[CredentialDependency],
@@ -88,7 +82,6 @@ pub fn inventory_json(
     document
 }
 
-/// Findings of an audit as JSON.
 pub fn findings_json(findings: &[Finding], audit: Option<&crate::models::Audit>) -> Value {
     json!({
         "schema": "ssi.findings/v1",
@@ -97,7 +90,6 @@ pub fn findings_json(findings: &[Finding], audit: Option<&crate::models::Audit>)
     })
 }
 
-/// Dependencies of a snapshot as an edge list.
 pub fn dependencies_json(dependencies: &[CredentialDependency]) -> Value {
     json!({
         "schema": "ssi.dependencies/v1",
@@ -110,7 +102,6 @@ fn csv_string(writer: csv::Writer<Vec<u8>>) -> String {
     String::from_utf8(bytes).unwrap_or_default()
 }
 
-/// Flatten the inventory to CSV, one row per occurrence.
 pub fn inventory_csv(
     views: &[CredentialView],
     dependencies: &[CredentialDependency],
@@ -198,7 +189,6 @@ pub fn inventory_csv(
     csv_string(writer)
 }
 
-/// Findings as CSV.
 pub fn findings_csv(findings: &[Finding], views: &[CredentialView]) -> String {
     let mut writer = csv::Writer::from_writer(Vec::new());
     let _ = writer.write_record([
@@ -236,8 +226,6 @@ pub fn findings_csv(findings: &[Finding], views: &[CredentialView]) -> String {
     csv_string(writer)
 }
 
-/// SARIF 2.1.0 for GitHub Advanced Security, SonarQube and similar consumers.
-/// Filesystem paths are relative to each source's scan root.
 pub fn sarif(findings: &[Finding], views: &[CredentialView]) -> Value {
     let rules: Vec<Value> = risk_engine::RULES
         .iter()
@@ -312,7 +300,6 @@ pub fn sarif(findings: &[Finding], views: &[CredentialView]) -> Value {
     })
 }
 
-/// Graph of credentials, their locations and the workloads that consume them.
 pub fn graph_json(views: &[CredentialView], dependencies: &[CredentialDependency]) -> Value {
     let mut nodes = Vec::new();
     let mut edges = Vec::new();
@@ -366,14 +353,12 @@ fn consumer_id(dependency: &CredentialDependency) -> String {
     )
 }
 
-/// Escape a string for a Graphviz quoted identifier or label.
 fn escape(text: &str) -> String {
     text.replace('\\', "\\\\")
         .replace('"', "\\\"")
         .replace('\n', "\\n")
 }
 
-/// Graphviz DOT.
 pub fn graph_dot(views: &[CredentialView], dependencies: &[CredentialDependency]) -> String {
     let mut lines = vec![
         "digraph ssi {".to_string(),

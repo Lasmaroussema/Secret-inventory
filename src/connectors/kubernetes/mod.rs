@@ -1,13 +1,3 @@
-//! Kubernetes connector.
-//!
-//! Lists Secrets through the Kubernetes API and, on request, reads their values
-//! to fingerprint them. Only `list` and `get` requests are issued. Secrets are
-//! linked to the workloads that reference them (pods and their controllers),
-//! which also lets SSI report Secrets that no discovered workload uses.
-//!
-//! Required RBAC (read-only): `list` on Secrets in the selected namespaces and,
-//! for dependency mapping, `list` on Pods.
-
 pub mod kubeconfig;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -34,7 +24,6 @@ const PAGE_LIMIT: usize = 500;
 
 pub struct KubernetesConnector {
     source: Source,
-    /// Client and resolved credentials, set by `authenticate`.
     state: Mutex<Option<(reqwest::Client, ClusterConnection)>>,
 }
 
@@ -48,8 +37,6 @@ impl KubernetesConnector {
         }
     }
 
-    /// Resolve the kubeconfig context and build an API client. Credentials stay
-    /// in memory for the duration of the scan only.
     async fn connect(&self) -> Result<(reqwest::Client, ClusterConnection)> {
         let kubeconfig = self
             .source
@@ -89,7 +76,6 @@ impl KubernetesConnector {
         }
     }
 
-    /// HTTP status embedded in a connector error, if any.
     fn status_of(error: &Error) -> Option<u16> {
         match error {
             Error::Connector(message) => match message.split("HTTP ").nth(1) {
@@ -108,7 +94,6 @@ fn field<'a>(value: &'a Value, path: &str) -> Option<&'a str> {
         .filter(|text| !text.is_empty())
 }
 
-/// List every item of a collection, following `continue` tokens with a bound.
 async fn list_all(
     client: &reqwest::Client,
     connection: &ClusterConnection,
@@ -153,8 +138,6 @@ async fn list_all(
     )))
 }
 
-/// Convert a Secret into occurrences: one per classified value, or a single
-/// metadata-only occurrence when values are not read or not recognizable.
 fn secret_occurrences(
     secret: &Value,
     connection: &ClusterConnection,
@@ -172,7 +155,6 @@ fn secret_occurrences(
         secret.pointer("/metadata/labels"),
         secret.pointer("/metadata/annotations"),
     );
-    // The last-applied annotation embeds the full manifest, values included.
     tags.retain(|key, _| key != "kubectl.kubernetes.io/last-applied-configuration");
     let expires_at = expiry_hint(&tags);
     let created_at = field(secret, "/metadata/creationTimestamp").and_then(flexible_date);
@@ -281,7 +263,6 @@ fn secret_occurrences(
     occurrences
 }
 
-/// Workload behind a pod: its controller, with ReplicaSets mapped to Deployments.
 fn workload_of(pod: &Value) -> (String, Confidence) {
     let owners = pod
         .pointer("/metadata/ownerReferences")
@@ -317,7 +298,6 @@ fn workload_of(pod: &Value) -> (String, Confidence) {
     }
 }
 
-/// Secrets a pod consumes, with the mechanism that links them.
 fn pod_references(pod: &Value) -> BTreeSet<(String, Option<String>, String)> {
     let mut references = BTreeSet::new();
     let Some(spec) = pod.get("spec") else {
@@ -365,7 +345,6 @@ fn pod_references(pod: &Value) -> BTreeSet<(String, Option<String>, String)> {
             }
         }
     }
-    // Pod-level field, not a container one.
     for secret in spec
         .get("imagePullSecrets")
         .and_then(Value::as_array)
@@ -407,7 +386,6 @@ fn pod_references(pod: &Value) -> BTreeSet<(String, Option<String>, String)> {
 impl Connector for KubernetesConnector {
     async fn authenticate(&self) -> Result<AuthInfo> {
         let (client, connection) = self.connect().await?;
-        // `/version` is readable by every authenticated identity.
         let url = format!("{}/version", connection.server);
         let response = client.get(&url).bearer_token(&connection).send().await?;
         let status = response.status();
@@ -415,8 +393,6 @@ impl Connector for KubernetesConnector {
             return Err(http_util::status_error("Kubernetes API /version", status));
         }
         let identity = format!("context {} at {}", connection.context, connection.server);
-        // The context's default namespace does not narrow the scan: every
-        // namespace the identity can list is inspected.
         let notes = connection
             .namespace
             .as_ref()
@@ -445,7 +421,6 @@ impl Connector for KubernetesConnector {
         let mut discovery = Discovery::default();
         let mut unreadable = 0usize;
 
-        // ---- Secrets ----
         let mut secrets: Vec<Value> = Vec::new();
         if namespaces.is_empty() {
             match list_all(
@@ -458,7 +433,6 @@ impl Connector for KubernetesConnector {
             {
                 Ok(items) => secrets.extend(items),
                 Err(error) if KubernetesConnector::status_of(&error) == Some(403) => {
-                    // No cluster-wide Secret list permission: enumerate namespaces instead.
                     discovery.event("list secrets (all namespaces)", "forbidden", None);
                     let namespace_list = list_all(
                         &client,
@@ -547,7 +521,6 @@ impl Connector for KubernetesConnector {
             secrets.truncate(ctx.max_resources);
         }
 
-        // ---- Pods: which workloads use which Secrets ----
         let namespaces_with_secrets: BTreeSet<String> = secrets
             .iter()
             .filter_map(|secret| field(secret, "/metadata/namespace").map(str::to_string))
@@ -616,7 +589,6 @@ impl Connector for KubernetesConnector {
             }
         }
 
-        // ---- Occurrences ----
         let mut occurrences = Vec::new();
         for secret in &secrets {
             let namespace = field(secret, "/metadata/namespace").unwrap_or("default");
@@ -660,7 +632,6 @@ impl Connector for KubernetesConnector {
     }
 }
 
-/// Convenience wrapper so call sites do not repeat the token/bearer logic.
 trait BearerRequest {
     fn bearer_token(self, connection: &ClusterConnection) -> Self;
 }
@@ -745,7 +716,6 @@ mod tests {
                 .map(String::as_str),
             Some("0")
         );
-        // The last-applied annotation can embed secret values and is dropped.
         assert!(!occurrences[0]
             .tags
             .contains_key("kubectl.kubernetes.io/last-applied-configuration"));

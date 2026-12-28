@@ -1,14 +1,3 @@
-//! Filesystem connector.
-//!
-//! Scans a directory tree for credentials in dotenv files, structured
-//! configuration (YAML, JSON, TOML, INI), Terraform state, Kubernetes manifests,
-//! key files and free text. Values are read only to compute fingerprints: SSI
-//! stores locations, never the content.
-//!
-//! Directories such as `.git`, `node_modules` and `target` are skipped,
-//! symlinks are not followed, files above a size limit are not read and
-//! user-provided glob exclusions are honoured.
-
 pub mod manifest;
 pub mod terraform;
 
@@ -37,13 +26,10 @@ use crate::models::common::{Confidence, CredentialType, OccurrenceKind};
 use crate::models::{Evidence, Link, RawOccurrence, Source};
 use crate::util::{normalize_lexical, relative_slashes, sha256_hex};
 
-/// Largest file read by default.
 pub const DEFAULT_MAX_FILE_SIZE: u64 = 2 * 1024 * 1024;
 
-/// Upper bound on files inspected per scan.
 const MAX_FILES: usize = 200_000;
 
-/// Directories never descended into (lowercase names).
 const SKIP_DIRS: &[&str] = &[
     ".git",
     ".hg",
@@ -91,7 +77,6 @@ enum FileKind {
     Text,
 }
 
-/// What a file is, derived from its (lowercase) name.
 fn classify_file(name: &str) -> FileKind {
     let extension = Path::new(name)
         .extension()
@@ -134,7 +119,6 @@ fn classify_file(name: &str) -> FileKind {
     FileKind::Text
 }
 
-/// Template files are recorded but flagged: their values are examples.
 fn is_template(name: &str) -> bool {
     [
         ".example",
@@ -150,11 +134,8 @@ fn is_template(name: &str) -> bool {
         || name.contains(".sample.")
 }
 
-/// Context of the file currently being processed.
 pub(crate) struct FileContext<'a> {
-    /// Path relative to the scan root, forward slashes.
     pub relative: &'a str,
-    /// Lowercase file name.
     pub name: &'a str,
     pub in_git: bool,
     pub template: bool,
@@ -162,7 +143,6 @@ pub(crate) struct FileContext<'a> {
 }
 
 impl FileContext<'_> {
-    /// Turn a classified value into an occurrence of this file.
     pub(crate) fn raw(
         &self,
         classified: Classified,
@@ -241,7 +221,6 @@ impl FileContext<'_> {
         }
     }
 
-    /// An occurrence whose value was not (or could not) be read.
     fn unread(
         &self,
         kind: OccurrenceKind,
@@ -286,7 +265,6 @@ impl FileContext<'_> {
     }
 }
 
-/// Where a free-text hit lives.
 fn text_storage(name: &str) -> (&'static str, &'static str) {
     let extension = match name.rsplit_once('.') {
         Some((_, extension)) => extension,
@@ -302,8 +280,6 @@ fn text_storage(name: &str) -> (&'static str, &'static str) {
     }
 }
 
-/// Storage kind of a hit found in the raw text of a file that also has a
-/// dedicated parser: it belongs to the file's own kind, not to "document".
 fn dedicated_storage(kind: FileKind) -> Option<(&'static str, &'static str)> {
     match kind {
         FileKind::Dotenv | FileKind::Netrc | FileKind::Pgpass => Some((DOTENV_FILE, "dotenv")),
@@ -330,8 +306,6 @@ fn skip_entry(entry: &DirEntry) -> bool {
     SKIP_DIRS.contains(&name.as_str())
 }
 
-/// Apply the built-in rules to raw text. Detections whose value was already
-/// classified by a dedicated parser are skipped.
 fn scan_content(
     text: &str,
     file: &FileContext,
@@ -390,7 +364,6 @@ fn scan_content(
     }
 }
 
-/// AWS secret keys are identified by the access key id found next to them.
 fn attach_key_ids(
     text: &str,
     file: &FileContext,
@@ -501,7 +474,6 @@ fn scan_key_file(text: &str, file: &FileContext, ctx: &ScanContext, out: &mut Ve
         return;
     }
     let trimmed = text.trim();
-    // A public certificate is not a credential; anything else that lives in a key file is key material.
     if trimmed.is_empty()
         || trimmed.starts_with("-----BEGIN CERTIFICATE")
         || trimmed.contains("BEGIN PUBLIC KEY")
@@ -554,7 +526,6 @@ fn scan_netrc(text: &str, file: &FileContext, _ctx: &ScanContext, out: &mut Vec<
     }
 }
 
-/// `.pgpass` lines are `host:port:db:user:password`; `\:` escapes a literal colon.
 fn split_pgpass(line: &str) -> Vec<String> {
     let mut fields = Vec::new();
     let mut current = String::new();
@@ -657,7 +628,6 @@ impl FilesystemConnector {
             .any(|matcher| matcher.is_match(relative))
     }
 
-    /// Whether the scan root sits inside a Git working tree.
     fn inside_git_tree(&self) -> bool {
         self.root
             .ancestors()
@@ -746,9 +716,6 @@ impl FilesystemConnector {
                 stats.too_large += 1;
                 continue;
             }
-            // The last change of the file is the most recent time a value in it
-            // can have changed; it anchors rotation deadlines when nothing
-            // better is known.
             let modified_at = metadata
                 .as_ref()
                 .and_then(|metadata| metadata.modified().ok())
@@ -803,7 +770,6 @@ impl FilesystemConnector {
                 FileKind::Text | FileKind::Keystore => {}
             }
 
-            // Known credential formats in the raw text; dedicated parsers take precedence.
             let seen: Vec<String> = occurrences[start..]
                 .iter()
                 .filter_map(|occurrence| {

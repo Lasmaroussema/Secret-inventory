@@ -1,10 +1,3 @@
-//! kubeconfig parsing and credential resolution.
-//!
-//! SSI supports the credential types it can use without delegating to another
-//! tool: static bearer tokens, token files, client certificates and `exec`
-//! credential plugins (the mechanism EKS and GKE rely on). Legacy
-//! `auth-provider` entries are reported as unsupported.
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -16,19 +9,15 @@ use crate::connectors::http_util::validate_endpoint;
 use crate::core::detection::structured::parse_yaml;
 use crate::error::{Error, Result};
 
-/// How SSI authenticates against the API server. Secret material lives here only.
 #[derive(Clone, Debug)]
 pub enum Auth {
     Token(String),
     ClientCertificate { cert_pem: Vec<u8>, key_pem: Vec<u8> },
 }
 
-/// Everything needed to talk to one cluster.
 #[derive(Clone, Debug)]
 pub struct ClusterConnection {
-    /// API server URL.
     pub server: String,
-    /// API server host, used as the cluster identity in the inventory.
     pub cluster: String,
     pub context: String,
     pub ca_pem: Option<Vec<u8>>,
@@ -37,7 +26,6 @@ pub struct ClusterConnection {
     pub auth: Auth,
 }
 
-/// Locate the kubeconfig file: explicit path, `KUBECONFIG` (first entry), or `~/.kube/config`.
 pub fn default_path(explicit: Option<&Path>) -> Result<PathBuf> {
     if let Some(path) = explicit {
         return Ok(path.to_path_buf());
@@ -53,7 +41,6 @@ pub fn default_path(explicit: Option<&Path>) -> Result<PathBuf> {
     Ok(home.join(".kube").join("config"))
 }
 
-/// Resolve the cluster and credentials of a context.
 pub async fn load(
     kubeconfig: Option<&Path>,
     context: Option<&str>,
@@ -234,7 +221,6 @@ async fn resolve_auth(user: &Value, user_name: &str, allow_exec: bool) -> Result
     )))
 }
 
-/// Run an `exec` credential plugin and read the returned credential.
 async fn exec_credentials(exec: &Value) -> Result<Auth> {
     let command = exec
         .get("command")
@@ -263,7 +249,6 @@ async fn exec_credentials(exec: &Value) -> Result<Auth> {
             }
         }
     }
-    // Like kubectl, the plugin inherits the current environment plus the listed variables.
     let mut command = tokio::process::Command::new(command);
     command.args(&args);
     for (name, value) in &environment {
@@ -280,7 +265,6 @@ async fn exec_credentials(exec: &Value) -> Result<Auth> {
         .map_err(|error| {
             Error::Connector(format!("cannot start exec credential plugin: {error}"))
         })?;
-    // Plugin output can hold tokens: it is parsed here and never reported.
     if !output.status.success() {
         return Err(Error::Connector(format!(
             "exec credential plugin exited with status {}",

@@ -1,10 +1,3 @@
-//! Kubernetes manifests and Docker Compose files found on disk.
-//!
-//! Kubernetes `Secret` manifests are a sprawl location in their own right: a
-//! `stringData` block committed to a repository is a plaintext copy. Workload
-//! manifests and Compose files only provide *relationships*: they tell SSI which
-//! workload consumes which secret.
-
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -43,8 +36,6 @@ fn string<'a>(value: &'a Value, path: &str) -> Option<&'a str> {
         .filter(|text| !text.is_empty())
 }
 
-/// Classify the values of a `kind: Secret` document. `data` and `binaryData` are
-/// base64 in YAML; `stringData` is plaintext.
 pub(crate) fn secret_document(
     document: &Value,
     file: &FileContext,
@@ -110,8 +101,6 @@ pub(crate) fn secret_document(
     }
 }
 
-/// Relationships declared by a document: workload-to-secret references and
-/// Compose service-to-file references.
 pub(crate) fn document_links(document: &Value, file: &FileContext, links: &mut Vec<Link>) {
     if document.get("services").is_some_and(Value::is_object) && is_compose(file.name) {
         compose_links(document, file, links);
@@ -131,7 +120,6 @@ fn pod_spec<'a>(kind: &str, document: &'a Value) -> Option<&'a Value> {
     }
 }
 
-/// Every `secretKeyRef`, `secretRef`, `imagePullSecret` and secret volume of a workload.
 fn secret_references(spec: &Value) -> BTreeSet<(String, Option<String>, String)> {
     let mut references = BTreeSet::new();
     let mut containers: Vec<&Value> = Vec::new();
@@ -175,7 +163,6 @@ fn secret_references(spec: &Value) -> BTreeSet<(String, Option<String>, String)>
             }
         }
     }
-    // Pod-level field, not a container one.
     for secret in spec
         .get("imagePullSecrets")
         .and_then(Value::as_array)
@@ -222,8 +209,6 @@ fn workload_links(document: &Value, kind: &str, file: &FileContext, links: &mut 
     let workload = format!("{kind}/{name}");
     let evidence = format!("{}#/metadata.name ({workload})", file.relative);
     for (secret, field, detail) in secret_references(spec) {
-        // The same secret may be discovered live by the Kubernetes connector or as a
-        // manifest on disk; the resolver keeps whichever exists in the scan.
         for provider in ["kubernetes", "filesystem"] {
             links.push(Link {
                 target: LinkTarget::Resource {
@@ -256,7 +241,6 @@ fn strings(value: Option<&Value>) -> Vec<String> {
     }
 }
 
-/// Path of `entry` relative to the scan root, or `None` when it escapes the root.
 fn resolve(file: &FileContext, entry: &str) -> Option<String> {
     let directory = Path::new(file.relative).parent().unwrap_or(Path::new(""));
     let resolved = join_normalized(directory, Path::new(entry));
@@ -356,7 +340,6 @@ fn compose_links(document: &Value, file: &FileContext, links: &mut Vec<Link>) {
     }
 }
 
-/// Credential type suggested by a Kubernetes Secret type.
 pub fn type_for_secret_type(secret_type: &str) -> CredentialType {
     match secret_type {
         "kubernetes.io/service-account-token" | "bootstrap.kubernetes.io/token" => {
@@ -370,7 +353,6 @@ pub fn type_for_secret_type(secret_type: &str) -> CredentialType {
     }
 }
 
-/// Build the tags of a Kubernetes object from labels and annotations.
 pub fn kubernetes_tags(
     labels: Option<&Value>,
     annotations: Option<&Value>,

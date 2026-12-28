@@ -1,17 +1,10 @@
-//! Dotenv parsing (`KEY=VALUE` lines) shared by `.env` files, shell profiles and
-//! values that hold a whole dotenv document.
-
-/// One `KEY=VALUE` assignment.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DotenvLine {
     pub key: String,
     pub value: String,
-    /// 1-based line number.
     pub line: usize,
 }
 
-/// Parse the assignments of a dotenv-style text. Comments, blank lines and lines
-/// that are not assignments are ignored.
 pub fn parse_dotenv(text: &str) -> Vec<DotenvLine> {
     let mut lines = Vec::new();
     for (index, raw) in text.lines().enumerate() {
@@ -47,7 +40,6 @@ pub fn parse_dotenv(text: &str) -> Vec<DotenvLine> {
     lines
 }
 
-/// Whether most non-comment lines are `KEY=VALUE` assignments.
 pub fn looks_like_dotenv(text: &str) -> bool {
     let mut assignments = 0;
     let mut other = 0;
@@ -65,7 +57,6 @@ pub fn looks_like_dotenv(text: &str) -> bool {
     assignments > 0 && assignments >= other * 2
 }
 
-/// Split at the first `=`, or at a `:` followed by whitespace (YAML-style `.env`).
 fn split_assignment(line: &str) -> Option<(&str, &str)> {
     let mut in_single = false;
     let mut in_double = false;
@@ -81,7 +72,6 @@ fn split_assignment(line: &str) -> Option<(&str, &str)> {
                 if rest.is_empty() {
                     return Some((&line[..index], ""));
                 }
-                // A colon is only a separator when the key is not a URL scheme.
                 if line[..index]
                     .chars()
                     .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
@@ -96,7 +86,6 @@ fn split_assignment(line: &str) -> Option<(&str, &str)> {
     None
 }
 
-/// Remove surrounding quotes and, for unquoted values, a trailing `# comment`.
 fn unquote(value: &str) -> String {
     let value = value.trim();
     let bytes: Vec<char> = value.chars().collect();
@@ -111,7 +100,6 @@ fn unquote(value: &str) -> String {
             };
         }
     }
-    // Unquoted: cut at the first " #" that is not inside the value's own quoting.
     match value.find(" #") {
         Some(index) => value[..index].trim_end().to_string(),
         None => value.to_string(),
@@ -168,7 +156,6 @@ mod tests {
     fn yaml_style_colon_is_supported() {
         let lines = parse_dotenv("PASSWORD: s3cret\n");
         assert_eq!(lines[0].value, "s3cret");
-        // URLs keep their scheme.
         assert_eq!(
             parse_dotenv("endpoint: https://api.example.com\n")[0].value,
             "https://api.example.com"

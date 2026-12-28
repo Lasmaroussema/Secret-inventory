@@ -1,12 +1,3 @@
-//! GitHub connector: GitHub Actions secrets.
-//!
-//! GitHub never exposes secret values, so discovery is metadata-only (names and
-//! timestamps per repository, environment and organization). Workflow files are
-//! read to link each secret to the pipelines that reference it.
-//!
-//! Token scopes: `repo` for repository and environment secrets and for workflow
-//! files, `admin:org` for organization secrets. Every request is a `GET`.
-
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -29,18 +20,14 @@ use crate::models::common::storage_kinds::GITHUB_ACTIONS_SECRET;
 use crate::models::common::{parse_ts, Confidence, CredentialType, OccurrenceKind};
 use crate::models::{Dependency, Evidence, Link, LinkTarget, RawOccurrence, Source};
 
-/// Upper bound on workflow files read per repository.
 const MAX_WORKFLOWS: usize = 50;
-/// Upper bound on pages followed for any list.
 const MAX_PAGES: usize = 50;
 
 pub struct GithubConnector {
     source: Source,
 }
 
-/// A place where GitHub Actions secrets can live.
 struct Scope {
-    /// `owner/repo`, `owner/repo/environments/<name>` or `orgs/<owner>`.
     resource_id: String,
     resource_type: &'static str,
     owner: String,
@@ -87,7 +74,6 @@ impl GithubConnector {
         headers
     }
 
-    /// Collect the items of a JSON array across `Link: rel="next"` pages.
     async fn paged(
         &self,
         client: &reqwest::Client,
@@ -121,7 +107,6 @@ impl GithubConnector {
         Ok(items)
     }
 
-    /// Repositories in scope: one, or every repository of an organization or user.
     async fn repositories(
         &self,
         client: &reqwest::Client,
@@ -150,7 +135,6 @@ impl GithubConnector {
         let organizations = format!("{}/orgs/{owner}/repos{query}", self.api());
         let (status, _) = get_json(client, &organizations, headers).await?;
         let list_url = if status.as_u16() == 404 {
-            // `owner` is a user, not an organization.
             format!("{}/users/{owner}/repos{query}", self.api())
         } else {
             organizations
@@ -172,7 +156,6 @@ impl GithubConnector {
         Ok(repositories)
     }
 
-    /// Secrets of a scope. Missing permissions are reported, not fatal.
     async fn secrets(
         &self,
         client: &reqwest::Client,
@@ -217,7 +200,6 @@ impl GithubConnector {
         }
     }
 
-    /// Deployment environment names of a repository.
     async fn environments(
         &self,
         client: &reqwest::Client,
@@ -256,7 +238,6 @@ impl GithubConnector {
         }
     }
 
-    /// Text of the repository's workflow files, for dependency mapping.
     async fn workflow_texts(
         &self,
         client: &reqwest::Client,
@@ -319,8 +300,6 @@ fn secret_reference() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"\bsecrets\.([A-Za-z_][A-Za-z0-9_]*)").expect("static regex"))
 }
 
-/// Whether a workflow can see a secret of `scope`: environment secrets are only
-/// exposed to jobs deployed to that environment.
 fn workflow_uses_scope(text: &str, scope: &Scope) -> bool {
     let Some(environment) = &scope.environment else {
         return true;
@@ -503,7 +482,6 @@ impl Connector for GithubConnector {
             }
         }
 
-        // Organization secrets are shared by every repository of the organization.
         if single_repo.is_none() {
             let scope = Scope {
                 resource_id: format!("orgs/{owner}"),

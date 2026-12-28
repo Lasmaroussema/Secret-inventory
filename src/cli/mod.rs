@@ -1,7 +1,3 @@
-//! Command-line interface: argument definitions and dispatch.
-//!
-//! Every doc comment here is the `--help` text of its command or flag.
-
 pub mod handlers;
 
 use std::path::PathBuf;
@@ -130,8 +126,6 @@ pub enum Command {
         shell: Shell,
     },
 }
-
-// ------------------------------------------------------------------- connect
 
 #[derive(Subcommand, Debug)]
 pub enum ConnectCommand {
@@ -300,9 +294,92 @@ pub enum ConnectCommand {
         #[arg(long, value_name = "FILE")]
         ca_cert: Option<PathBuf>,
     },
-}
 
-// ------------------------------------------------------------------ sources
+    /// Azure Key Vault secrets
+    Azure {
+        /// Unique source name (default: the provider name)
+        #[arg(short, long)]
+        name: Option<String>,
+
+        /// Key Vault URL (for example https://my-vault.vault.azure.net)
+        #[arg(long)]
+        vault_url: String,
+
+        /// Environment variable that holds the access token
+        #[arg(long, value_name = "VAR", default_value = "AZURE_ACCESS_TOKEN")]
+        token_env: String,
+
+        /// Read secret values to fingerprint them
+        #[arg(long)]
+        read_values: bool,
+
+        /// Key Vault REST API version
+        #[arg(long, default_value = "7.4")]
+        api_version: String,
+
+        /// PEM file with a private CA certificate
+        #[arg(long, value_name = "FILE")]
+        ca_cert: Option<PathBuf>,
+    },
+
+    /// GCP Secret Manager secrets
+    Gcp {
+        /// Unique source name (default: the provider name)
+        #[arg(short, long)]
+        name: Option<String>,
+
+        /// GCP project ID or number
+        #[arg(long)]
+        project: String,
+
+        /// Environment variable that holds the access token
+        #[arg(long, value_name = "VAR", default_value = "GCP_ACCESS_TOKEN")]
+        token_env: String,
+
+        /// Secret Manager API base URL
+        #[arg(long, default_value = "https://secretmanager.googleapis.com")]
+        api_url: String,
+
+        /// Access latest secret payloads to fingerprint values
+        #[arg(long)]
+        read_values: bool,
+
+        /// PEM file with a private CA certificate
+        #[arg(long, value_name = "FILE")]
+        ca_cert: Option<PathBuf>,
+    },
+
+    /// Jenkins credentials (metadata only)
+    Jenkins {
+        /// Unique source name (default: the provider name)
+        #[arg(short, long)]
+        name: Option<String>,
+
+        /// Jenkins base URL
+        #[arg(long)]
+        url: String,
+
+        /// Jenkins username for HTTP Basic auth (omit for Bearer token auth)
+        #[arg(long)]
+        user: Option<String>,
+
+        /// Environment variable that holds the API token
+        #[arg(long, value_name = "VAR", default_value = "JENKINS_TOKEN")]
+        token_env: String,
+
+        /// Credentials store name
+        #[arg(long, default_value = "system")]
+        store: String,
+
+        /// Credentials domain name (`_` for global)
+        #[arg(long, default_value = "_")]
+        domain: String,
+
+        /// PEM file with a private CA certificate
+        #[arg(long, value_name = "FILE")]
+        ca_cert: Option<PathBuf>,
+    },
+}
 
 #[derive(Subcommand, Debug)]
 pub enum SourcesCommand {
@@ -339,8 +416,6 @@ pub enum SourcesCommand {
     },
 }
 
-// --------------------------------------------------------------------- scan
-
 #[derive(Args, Debug)]
 pub struct ScanArgs {
     /// Source to scan (repeatable; default: every enabled source)
@@ -367,8 +442,6 @@ pub struct ScanArgs {
     #[arg(long)]
     pub json: bool,
 }
-
-// ---------------------------------------------------------------- inventory
 
 #[derive(Subcommand, Debug)]
 pub enum InventoryCommand {
@@ -626,8 +699,6 @@ pub struct LogArgs {
     pub json: bool,
 }
 
-// --------------------------------------------------------------- enumerations
-
 #[derive(Clone, Copy, Debug, ValueEnum)]
 pub enum EnvironmentArg {
     Development,
@@ -755,8 +826,6 @@ pub enum ExportWhat {
     /// Relationships between credentials and workloads
     Dependencies,
 }
-
-// ------------------------------------------------------------------- dispatch
 
 /// Execute the parsed command and return the process exit code.
 pub async fn run(cli: Cli) -> crate::error::Result<u8> {

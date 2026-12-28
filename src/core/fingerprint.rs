@@ -1,10 +1,3 @@
-//! Keyed fingerprinting and fingerprint-key management.
-//!
-//! SSI never stores secret values. Correlation relies on HMAC-SHA256 fingerprints
-//! computed with a random key that is generated locally and never exported. Two
-//! fingerprints are only comparable when they were produced with the same key,
-//! so every fingerprint is tied to a `key_id` in the database.
-
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -26,7 +19,6 @@ pub const FINGERPRINT_PREFIX: &str = "hmac-sha256:";
 
 type HmacSha256 = Hmac<Sha256>;
 
-/// Computes keyed fingerprints and the derived identifiers of the inventory.
 pub struct Fingerprinter {
     key: Zeroizing<Vec<u8>>,
     key_id: String,
@@ -58,7 +50,6 @@ impl Fingerprinter {
         mac.finalize().into_bytes().to_vec()
     }
 
-    /// Fingerprint of a secret value. Equal values produce equal fingerprints.
     pub fn fingerprint_value(&self, secret: &[u8]) -> String {
         format!(
             "{FINGERPRINT_PREFIX}{}",
@@ -66,7 +57,6 @@ impl Fingerprinter {
         )
     }
 
-    /// Fingerprint of a resource locator, used when the value was not read.
     pub fn fingerprint_resource(&self, locator: &str) -> String {
         format!(
             "{FINGERPRINT_PREFIX}{}",
@@ -74,7 +64,6 @@ impl Fingerprinter {
         )
     }
 
-    /// Stable public identifier of a logical credential, derived from its fingerprint.
     pub fn credential_id(&self, fingerprint: &str) -> String {
         format!(
             "cred_{}",
@@ -82,7 +71,6 @@ impl Fingerprinter {
         )
     }
 
-    /// Locators that identify one resource across scans for the same key.
     pub fn resource_locator(
         provider: &str,
         resource_type: &str,
@@ -97,8 +85,6 @@ impl Fingerprinter {
     }
 }
 
-/// Stable, unkeyed identity of a physical location. It hashes only location
-/// metadata (provider, resource, path, field), never a secret value.
 pub fn occurrence_key(
     provider: &str,
     resource_type: &str,
@@ -121,13 +107,11 @@ pub fn occurrence_key(
     format!("occ_{}", &hex::encode(hasher.finalize())[..32])
 }
 
-/// The fingerprint key file: `{"version", "key_id", "created_at", "key"}`.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct KeyFile {
     pub version: u32,
     pub key_id: String,
     pub created_at: String,
-    /// Base64-encoded random key.
     key: String,
 }
 
@@ -139,18 +123,14 @@ pub fn generate_key() -> Vec<u8> {
     rand::random::<[u8; 32]>().to_vec()
 }
 
-/// Load the fingerprint key. Errors when it does not exist.
 pub fn load(data_dir: &Path) -> Result<Fingerprinter> {
     read_key_file(&key_path(data_dir))
 }
 
-/// Load the fingerprint key, creating it on first use. Returns the key and
-/// whether it was just created.
 pub fn load_or_create(data_dir: &Path) -> Result<(Fingerprinter, bool)> {
     let path = key_path(data_dir);
     match read_key_file(&path) {
         Ok(fingerprinter) => Ok((fingerprinter, false)),
-        // `read_key_file` reports a missing file as NotInitialized.
         Err(Error::NotInitialized(_)) => {
             fs::create_dir_all(data_dir)?;
             let key_file = new_key_file()?;
@@ -161,9 +141,6 @@ pub fn load_or_create(data_dir: &Path) -> Result<(Fingerprinter, bool)> {
     }
 }
 
-/// Replace the fingerprint key. The previous key file is kept as a backup next to
-/// the new one; fingerprints from before the rotation cannot be correlated with
-/// later ones, so a full rescan is required.
 pub fn rotate(data_dir: &Path) -> Result<(Fingerprinter, PathBuf)> {
     let path = key_path(data_dir);
     let previous = fs::read(&path).map_err(|error| {
@@ -177,7 +154,6 @@ pub fn rotate(data_dir: &Path) -> Result<(Fingerprinter, PathBuf)> {
     Ok((Fingerprinter::new(BASE64.decode(&key_file.key)?)?, backup))
 }
 
-/// A warning when the key file is readable by other users (POSIX only).
 pub fn permission_warning(path: &Path) -> Option<String> {
     #[cfg(unix)]
     {

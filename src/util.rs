@@ -1,21 +1,15 @@
-//! Small helpers with no dependencies on the rest of SSI.
-
 use std::path::{Component, Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-/// Hex-encoded SHA-256, used for stable non-secret identities (occurrence keys, policy hashes).
 pub fn sha256_hex(data: &[u8]) -> String {
     hex::encode(Sha256::digest(data))
 }
 
-/// Short stable identifier derived from arbitrary text.
 pub fn short_hash(text: &str, length: usize) -> String {
     sha256_hex(text.as_bytes())[..length].to_string()
 }
 
-/// Redact an identifier for storage: keeps 4 leading and 4 trailing characters
-/// when it is long enough to stay unrecognizable, otherwise hides it completely.
 pub fn redact(value: &str) -> String {
     let count = value.chars().count();
     if count <= 12 {
@@ -26,22 +20,16 @@ pub fn redact(value: &str) -> String {
     format!("{head}{}{tail}", "*".repeat(4))
 }
 
-/// Truncate a fingerprint for display: `hmac-sha256:ab12cd34…`.
 pub fn short_fingerprint(fingerprint: &str, length: usize) -> String {
     let digest = fingerprint.rsplit(':').next().unwrap_or(fingerprint);
     let kept: String = digest.chars().take(length).collect();
     format!("{kept}…")
 }
 
-/// Render a path with forward slashes on every platform.
 pub fn to_forward_slashes(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
 
-/// Resolve `.` and `..` components without touching the filesystem.
-///
-/// A `..` that would climb above the start of a relative path is kept (it cannot
-/// be resolved lexically), so callers can detect paths that escape their root.
 pub fn normalize_lexical(path: &Path) -> PathBuf {
     let mut result = PathBuf::new();
     for component in path.components() {
@@ -49,7 +37,6 @@ pub fn normalize_lexical(path: &Path) -> PathBuf {
             Component::CurDir => {}
             Component::ParentDir => {
                 match result.components().next_back() {
-                    // Never climb above a filesystem root or drive prefix.
                     Some(Component::RootDir) | Some(Component::Prefix(_)) => {}
                     Some(Component::ParentDir) | None => result.push(".."),
                     _ => {
@@ -66,7 +53,6 @@ pub fn normalize_lexical(path: &Path) -> PathBuf {
     result
 }
 
-/// Join `base` and `relative` and normalize the result lexically.
 pub fn join_normalized(base: &Path, relative: &Path) -> PathBuf {
     if relative.is_absolute() {
         normalize_lexical(relative)
@@ -75,15 +61,12 @@ pub fn join_normalized(base: &Path, relative: &Path) -> PathBuf {
     }
 }
 
-/// Path of `path` relative to `root`, with forward slashes. Returns `None` when
-/// `path` is not below `root`.
 pub fn relative_slashes(root: &Path, path: &Path) -> Option<String> {
     path.strip_prefix(root)
         .ok()
         .map(|relative| to_forward_slashes(relative))
 }
 
-/// Lowercase alphanumeric tokens of a name: `config.PROD-env.yaml` -> `config, prod, env, yaml`.
 pub fn split_tokens(text: &str) -> Vec<String> {
     let lower = text.to_lowercase();
     let mut tokens = Vec::new();

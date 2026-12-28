@@ -1,15 +1,3 @@
-//! AWS connector: Secrets Manager and Systems Manager Parameter Store.
-//!
-//! Discovery is metadata-only by default (names, ARNs, tags, rotation settings).
-//! With `read_values: true`, `GetSecretValue` and `GetParameter(WithDecryption)`
-//! are called to fingerprint values. Every API call is a read-only `List`,
-//! `Describe` or `Get`.
-//!
-//! Minimum IAM permissions for metadata discovery:
-//! `secretsmanager:ListSecrets`, `secretsmanager:DescribeSecret`,
-//! `ssm:DescribeParameters`, `ssm:ListTagsForResource`, `sts:GetCallerIdentity`;
-//! add `secretsmanager:GetSecretValue` and `ssm:GetParameter` to read values.
-
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::time::Instant;
@@ -30,11 +18,9 @@ use crate::models::common::storage_kinds::{AWS_PARAMETER_STORE, AWS_SECRETS_MANA
 use crate::models::common::{epoch_to_utc, CredentialType, OccurrenceKind};
 use crate::models::{Evidence, RawOccurrence, Source};
 
-/// Upper bound on pages followed per list operation.
 const MAX_PAGES: usize = 200;
 const PAGE_SIZE: i32 = 50;
 
-/// Flatten an SDK error into a single line without logging request payloads.
 fn sdk_error(what: &str, error: &(dyn std::error::Error + 'static)) -> Error {
     let mut text = String::new();
     let mut source: Option<&(dyn std::error::Error + 'static)> = Some(error);
@@ -51,7 +37,6 @@ fn sdk_error(what: &str, error: &(dyn std::error::Error + 'static)) -> Error {
     Error::Connector(format!("{what}: {text}"))
 }
 
-/// Short classification of an SDK error for notes.
 fn error_kind(error: &(dyn std::error::Error + 'static)) -> String {
     let mut source: Option<&(dyn std::error::Error + 'static)> = Some(error);
     let mut last = error.to_string();
@@ -62,7 +47,6 @@ fn error_kind(error: &(dyn std::error::Error + 'static)) -> String {
     last.chars().take(160).collect()
 }
 
-/// Build an occurrence common to both AWS services.
 #[allow(clippy::too_many_arguments)]
 fn occurrence(
     storage_kind: &'static str,
@@ -125,8 +109,6 @@ fn occurrence(
     }
 }
 
-/// Record that the run stopped at `max_resources`, which leaves the requested
-/// scope partly uncovered.
 fn resource_limit(discovery: &mut Discovery, max_resources: usize) {
     discovery.partial = true;
     discovery.note(format!(
@@ -144,9 +126,7 @@ struct Timing {
 
 pub struct AwsConnector {
     source: Source,
-    /// `(account, caller ARN)`, filled by `authenticate`.
     identity: Mutex<Option<(String, String)>>,
-    /// Test-only: a ready-made configuration that points the clients at a mock API.
     #[cfg(test)]
     test_config: Option<aws_config::SdkConfig>,
 }
@@ -277,7 +257,6 @@ impl AwsConnector {
                     secret.rotation_enabled().unwrap_or(false).to_string(),
                 );
 
-                // Rotation details require DescribeSecret; a failure here is not fatal.
                 match client
                     .describe_secret()
                     .secret_id(&resource_id)
@@ -608,7 +587,6 @@ impl AwsConnector {
     }
 }
 
-/// A classified value of an AWS secret or parameter.
 #[allow(clippy::too_many_arguments)]
 fn value_of(
     classified: &Classified,
@@ -723,18 +701,11 @@ mod tests {
 
     const ACCOUNT: &str = "111122223333";
     const CALLER_ARN: &str = "arn:aws:sts::111122223333:assumed-role/ssi-reader/scan";
-    /// 2025-01-01T00:00:00Z.
     const NEW_YEAR_2025: i64 = 1_735_689_600;
-    /// 2024-01-01T00:00:00Z.
     const NEW_YEAR_2024: i64 = 1_704_067_200;
-    /// Invented values, used only to see them pass through.
     const PASSWORD: &str = "mock-only-db-password-0001-for-tests";
     const API_KEY: &str = "mock-only-api-key-0002-for-tests";
 
-    // Every AWS request here is a `POST /`; the mock tells the calls apart by
-    // the request body, and answers with the wire format of each API.
-
-    /// STS speaks the query protocol and answers with XML.
     fn sts_ok() -> Route {
         Route::post(
             "/",
@@ -755,8 +726,6 @@ mod tests {
         format!("arn:aws:secretsmanager:eu-west-1:{ACCOUNT}:secret:{name}-{suffix}")
     }
 
-    /// `ListSecrets` (a page with a next token, then the last page) and
-    /// `DescribeSecret` (the rotation details of any secret).
     fn secrets_routes() -> Vec<Route> {
         let kms = "arn:aws:kms:eu-west-1:111122223333:key/11111111-2222-3333-4444-555555555555";
         vec![
@@ -825,8 +794,6 @@ mod tests {
         ]
     }
 
-    /// `DescribeParameters` (a `String` among the `SecureString` parameters, then
-    /// the last page), `ListTagsForResource` and `GetParameter` for two parameters.
     fn parameters_routes() -> Vec<Route> {
         vec![
             Route::post(
@@ -911,8 +878,6 @@ mod tests {
         ]
     }
 
-    /// A connector whose AWS clients talk to the mock with invented static
-    /// credentials, instead of loading the provider chain.
     fn mock_connector(api: &MockApi, options: &[(&str, serde_json::Value)]) -> AwsConnector {
         let config = aws_config::SdkConfig::builder()
             .behavior_version(BehaviorVersion::latest())
@@ -945,8 +910,6 @@ mod tests {
         }
     }
 
-    /// Authenticate against the mock (the caller ARN must come back), then
-    /// discover up to `max_resources` resources.
     async fn scan(
         api: &MockApi,
         options: &[(&str, serde_json::Value)],
@@ -958,7 +921,6 @@ mod tests {
         connector.discover(&context(max_resources)).await.unwrap()
     }
 
-    /// Number of requests whose body contains `needle`.
     fn calls(api: &MockApi, needle: &str) -> usize {
         api.bodies
             .lock()
@@ -1022,7 +984,6 @@ mod tests {
             api_key.tags.get("Environment").map(String::as_str),
             Some("production")
         );
-        // The rotation interval and the last rotation come from DescribeSecret.
         assert_eq!(api_key.rotation_interval_days, Some(30));
         assert_eq!(
             api_key.last_rotated_at,
@@ -1052,7 +1013,6 @@ mod tests {
             "{:?}",
             discovery.notes
         );
-        // Both pages were followed, every secret was described, no value was requested.
         assert_eq!(requests(&api), 6);
         assert_eq!(calls(&api, "page-2"), 1);
         assert_eq!(calls(&api, "SecretId"), 3);
@@ -1067,7 +1027,6 @@ mod tests {
         let api = MockApi::start(routes).await;
         let services = ("services", json!(["ssm"]));
 
-        // Default: metadata only.
         let discovery = scan(&api, &[services.clone()], 1_000).await;
         assert!(!discovery.partial, "{:?}", discovery.notes);
         assert_eq!(
@@ -1113,7 +1072,6 @@ mod tests {
             discovery.notes
         );
 
-        // With `read_values`: one value per SecureString parameter.
         let discovery = scan(&api, &[services, ("read_values", json!(true))], 1_000).await;
         assert_eq!(discovery.occurrences.len(), 2);
         for occurrence in &discovery.occurrences {
@@ -1151,7 +1109,6 @@ mod tests {
         let mut routes = vec![sts_ok()];
         routes.extend(secrets_routes());
         routes.extend([
-            // A JSON payload: each entry is its own credential.
             Route::post(
                 "/",
                 200,
@@ -1167,7 +1124,6 @@ mod tests {
             )
             .when_body("VersionStage")
             .when_body("prod/api"),
-            // A binary payload that holds text.
             Route::post(
                 "/",
                 200,
@@ -1175,7 +1131,6 @@ mod tests {
             )
             .when_body("VersionStage")
             .when_body("shared/db"),
-            // An empty value.
             Route::post(
                 "/",
                 200,
@@ -1223,7 +1178,6 @@ mod tests {
                 && fields.iter().any(|field| field.ends_with("api_token")),
             "{fields:?}"
         );
-        // The empty secret falls back to a reference that says why.
         let legacy = found(&discovery, "legacy/token");
         assert_eq!(legacy.kind(), OccurrenceKind::Reference);
         assert!(legacy.evidence.iter().any(|evidence| {
@@ -1251,7 +1205,6 @@ mod tests {
     async fn access_denied_reports_the_call_and_never_the_response() {
         const MARKER: &str = "RAW-RESPONSE-MARKER-77aa";
 
-        // STS refuses the identity.
         let api = MockApi::start(vec![Route::post(
             "/",
             403,
@@ -1275,7 +1228,6 @@ mod tests {
         assert!(!error.contains(MARKER), "{error}");
         api.stop();
 
-        // The listing is refused: the scan fails with the name of the call.
         let api = MockApi::start(vec![
             sts_ok(),
             Route::post(
@@ -1302,7 +1254,6 @@ mod tests {
         assert!(!error.contains(MARKER), "{error}");
         api.stop();
 
-        // One unreadable value is a note on the source run, not a failed scan.
         let api = MockApi::start(vec![
             sts_ok(),
             Route::post(
@@ -1357,8 +1308,6 @@ mod tests {
 
     #[tokio::test]
     async fn the_resource_limit_and_the_page_limit_stop_the_run() {
-        // Three secrets and a limit of two: the third is never described and
-        // the next page is never requested.
         let api = MockApi::start(vec![
             sts_ok(),
             Route::post(
@@ -1391,7 +1340,6 @@ mod tests {
         assert_eq!(calls(&api, "never-requested"), 0);
         api.stop();
 
-        // A listing that never ends stops at the page limit.
         let api = MockApi::start(vec![
             sts_ok(),
             Route::post(

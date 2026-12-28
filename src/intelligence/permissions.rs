@@ -1,15 +1,7 @@
-//! Permission analysis.
-//!
-//! SSI reports *granted* permissions (what policies attach to an identity) and
-//! flags overly broad grants. Effective permissions and observed usage need
-//! provider-side evaluation and audit logs; when they are unavailable the
-//! limitation is stated rather than guessed.
-
 use std::collections::BTreeSet;
 
 use crate::models::Permissions;
 
-/// Services whose full access is treated as excessive for a single credential.
 pub const SENSITIVE_SERVICES: &[&str] = &[
     "iam",
     "sts",
@@ -25,8 +17,6 @@ pub const SENSITIVE_SERVICES: &[&str] = &[
     "eks",
 ];
 
-/// Actions granted to the credential that are broader than least privilege:
-/// a full wildcard or an entire sensitive service.
 pub fn excessive_actions(permissions: &Permissions) -> Vec<String> {
     let mut offending: BTreeSet<String> = BTreeSet::new();
     for statement in &permissions.granted {
@@ -50,7 +40,6 @@ pub fn excessive_actions(permissions: &Permissions) -> Vec<String> {
     offending.into_iter().collect()
 }
 
-/// One-line summary of granted permissions for reports.
 pub fn summary(permissions: &Permissions) -> String {
     let actions: BTreeSet<&str> = permissions
         .granted

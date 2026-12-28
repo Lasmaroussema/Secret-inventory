@@ -1,10 +1,3 @@
-//! Snapshot comparison and drift detection.
-//!
-//! Every scan is an inventory snapshot. `diff` compares two snapshots on the
-//! stable identity of occurrences (provider, resource, location, field) and on
-//! credential identity (keyed fingerprint), and reports what was added,
-//! removed, duplicated or changed between them.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, Utc};
@@ -18,7 +11,6 @@ use crate::intelligence::RotationPolicy;
 use crate::models::{CredentialView, Finding, Occurrence, Scan, ScanStatus};
 use crate::storage::repositories;
 
-/// Identity of a snapshot in a report.
 #[derive(Clone, Serialize)]
 pub struct Snapshot {
     pub id: i64,
@@ -27,7 +19,6 @@ pub struct Snapshot {
     pub fingerprint_key_id: String,
 }
 
-/// A credential attribute that differs between the two snapshots.
 #[derive(Clone, Serialize)]
 pub struct AttributeChange {
     pub credential_id: String,
@@ -38,7 +29,6 @@ pub struct AttributeChange {
     pub locations: Vec<String>,
 }
 
-/// A credential whose number of copies grew.
 #[derive(Clone, Serialize)]
 pub struct DuplicateChange {
     pub credential_id: String,
@@ -50,13 +40,10 @@ pub struct DuplicateChange {
     pub added_locations: Vec<String>,
 }
 
-/// Result of comparing two snapshots.
 #[derive(Serialize)]
 pub struct DiffReport {
     pub from: Snapshot,
     pub to: Snapshot,
-    /// False when the snapshots were fingerprinted with different keys: values
-    /// can then not be compared, and only location-level drift is reported.
     pub comparable: bool,
     pub summary: BTreeMap<String, usize>,
     pub added: Vec<Occurrence>,
@@ -71,7 +58,6 @@ pub struct DiffReport {
     pub notes: Vec<String>,
 }
 
-/// The two most recent usable snapshots, oldest first.
 pub fn latest_pair(conn: &Connection) -> Result<Option<(Scan, Scan)>> {
     let scans = repositories::snapshot_scans(conn, 2)?;
     Ok(match scans.as_slice() {
@@ -108,7 +94,6 @@ fn permissions_of(view: &CredentialView) -> BTreeMap<String, String> {
         .collect()
 }
 
-/// Compare snapshot `from` with snapshot `to`.
 pub fn diff(
     conn: &Connection,
     from_scan: &Scan,
@@ -143,7 +128,6 @@ pub fn diff(
         .map(|occurrence| (occurrence.occ_key.as_str(), occurrence))
         .collect();
 
-    // ---- locations ----
     let added: Vec<Occurrence> = to_occurrences
         .iter()
         .filter(|occurrence| !from_by_key.contains_key(occurrence.occ_key.as_str()))
@@ -155,12 +139,10 @@ pub fn diff(
         .cloned()
         .collect();
 
-    // ---- credentials ----
     let from_credentials = repositories::credentials_for_scan(conn, from_scan.id)?;
     let to_credentials = repositories::credentials_for_scan(conn, to_scan.id)?;
     let from_dependencies = repositories::dependencies_for_scan(conn, from_scan.id)?;
     let to_dependencies = repositories::dependencies_for_scan(conn, to_scan.id)?;
-    // The key indexes above borrow the occurrence lists, so the views get their own copy.
     let from_views = build_views(
         &from_credentials,
         from_occurrences.clone(),
@@ -220,7 +202,6 @@ pub fn diff(
         );
     }
 
-    // ---- findings ----
     let mut new_findings = Vec::new();
     let mut resolved_findings = Vec::new();
     let from_audit = repositories::latest_audit(conn, from_scan.id)?;
@@ -376,7 +357,6 @@ fn compare_credential(
         ));
     }
 
-    // Approved-storage status of the locations present in both snapshots.
     for current in after_occurrences
         .iter()
         .filter(|occurrence| occurrence.credential_id == *id)

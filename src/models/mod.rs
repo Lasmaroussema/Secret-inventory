@@ -1,5 +1,3 @@
-//! Domain model shared by every layer.
-
 pub mod common;
 pub mod inventory;
 pub mod scan;

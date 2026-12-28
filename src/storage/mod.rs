@@ -1,5 +1,3 @@
-//! SQLite persistence.
-
 pub mod database;
 pub mod repositories;
 

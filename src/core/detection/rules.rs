@@ -1,11 +1,3 @@
-//! Built-in credential detection rules for free-text content.
-//!
-//! The rule set covers well-known credential formats (AWS keys, GitHub and GitLab
-//! tokens, JWTs, private keys, and so on) plus one entropy-gated generic rule for
-//! `password = "..."` style assignments in source code. Structured files (YAML,
-//! JSON, TOML, INI, dotenv) are handled by the classifier instead, which uses
-//! key names as the primary signal.
-
 use regex::Regex;
 use zeroize::Zeroizing;
 
@@ -18,29 +10,22 @@ pub struct Rule {
     pub id: &'static str,
     pub credential_type: CredentialType,
     pub confidence: Confidence,
-    /// Generic rules additionally require a secret-looking key name and entropy.
     pub generic: bool,
     regex: Regex,
 }
 
-/// One credential found in a text. `secret` holds plaintext and is zeroed on drop.
 #[derive(Clone, Debug)]
 pub struct Detected {
     pub rule_id: &'static str,
     pub credential_type: CredentialType,
     pub confidence: Confidence,
-    /// Found by the entropy-gated `generic-assignment` rule rather than a known format.
     pub generic: bool,
     pub start: usize,
     pub end: usize,
-    /// Key name the value was assigned to, when known.
     pub key: Option<String>,
     pub secret: Zeroizing<String>,
 }
 
-/// `id`, credential type, confidence, is generic, pattern. Group 1 (when present)
-/// holds the secret; otherwise the whole match is the secret. For the generic rule
-/// group 1 is the key and group 2 the value.
 const RULES: &[(&str, CredentialType, Confidence, bool, &str)] = &[
     (
         "aws-access-key-id",
@@ -200,13 +185,10 @@ impl Detector {
         Ok(Detector { rules, key_before })
     }
 
-    /// Find every credential in `text`. Overlapping matches are resolved in favour
-    /// of the more specific (non-generic, longer) rule.
     pub fn scan(&self, text: &str) -> Vec<Detected> {
         self.scan_inner(text, true)
     }
 
-    /// Find only well-known credential formats, ignoring generic assignments.
     pub fn scan_strong(&self, text: &str) -> Vec<Detected> {
         self.scan_inner(text, false)
     }
@@ -221,7 +203,6 @@ impl Detector {
                 let whole = captures.get(0).expect("match 0 always exists");
                 let secret_range = captures.get(1).unwrap_or(whole);
                 let secret = match rule.generic {
-                    // Group 1 is the key for the generic rule, group 2 the value.
                     true => match captures.get(2) {
                         Some(value) => value,
                         None => continue,
@@ -263,7 +244,6 @@ impl Detector {
         resolve_overlaps(found)
     }
 
-    /// AWS access key ids present in `text`, used as identity hints for paired secrets.
     pub fn aws_key_ids(&self, text: &str) -> Vec<String> {
         self.rules
             .iter()
@@ -273,7 +253,6 @@ impl Detector {
             .collect()
     }
 
-    /// Key name assigned immediately before `start`, e.g. `PASSWORD` in `PASSWORD = "..."`.
     fn key_before(&self, text: &str, start: usize) -> Option<String> {
         let prefix = &text[..start];
         let tail = prefix
@@ -290,9 +269,6 @@ impl Detector {
     }
 }
 
-/// Overlapping detections: a known format beats a generic assignment that happens
-/// to start earlier, then the more confident and longer match wins. The results
-/// stay in text order and never overlap.
 fn resolve_overlaps(mut found: Vec<Detected>) -> Vec<Detected> {
     found.sort_by(|a, b| {
         a.generic
@@ -322,7 +298,6 @@ fn with_rank(confidence: &Confidence) -> u8 {
     }
 }
 
-/// Real AWS secret access keys are 40 base64 characters with mixed case.
 fn plausible_aws_secret(secret: &str) -> bool {
     secret.len() == 40
         && secret.chars().any(|c| c.is_ascii_uppercase())
@@ -387,7 +362,6 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].rule_id, "generic-assignment");
         assert_eq!(found[0].key.as_deref(), Some("DB_PASSWORD"));
-        // Identifiers, references and secret names are not credentials.
         assert!(ids("password = var.db_password").is_empty());
         assert!(ids("secret_name = \"payments-db\"").is_empty());
         assert!(ids("next_token = compute_next_token()").is_empty());

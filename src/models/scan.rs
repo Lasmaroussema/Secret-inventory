@@ -1,5 +1,3 @@
-//! Scan, audit and finding records.
-
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, Utc};
@@ -8,18 +6,15 @@ use serde::{Deserialize, Serialize};
 use super::common::*;
 use super::inventory::Evidence;
 
-/// A registered infrastructure source (a directory, a cluster, an account, a repository).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Source {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<i64>,
     pub name: String,
     pub provider: String,
-    /// Provider-specific options; see `ssi providers` for the keys each connector accepts.
     #[serde(default)]
     pub options: BTreeMap<String, serde_json::Value>,
     pub enabled: bool,
-    /// `cli` when created with `ssi connect`, `config` when declared in ssi.yaml.
     pub origin: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created_at: Option<String>,
@@ -84,7 +79,7 @@ impl Source {
     }
 }
 
-str_enum!(/// Overall outcome of a scan.
+str_enum!(
     ScanStatus {
         Running => "running",
         Completed => "completed",
@@ -93,7 +88,7 @@ str_enum!(/// Overall outcome of a scan.
     }
 );
 
-str_enum!(/// Outcome of one connector run inside a scan.
+str_enum!(
     SourceRunStatus {
         Success => "success",
         Error => "error",
@@ -102,7 +97,6 @@ str_enum!(/// Outcome of one connector run inside a scan.
     }
 );
 
-/// One execution of `ssi scan`. Each completed scan is an inventory snapshot.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Scan {
     pub id: i64,
@@ -116,7 +110,6 @@ pub struct Scan {
     pub error: Option<String>,
 }
 
-/// Result of running one connector during a scan.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SourceRun {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -129,13 +122,10 @@ pub struct SourceRun {
     pub dependencies: usize,
     pub duration_ms: u64,
     pub error: Option<String>,
-    /// Sanitized identity the connector authenticated as (ARN, API server, login).
     pub identity: Option<String>,
-    /// Limitations and skipped-scope notes; never contains secret values.
     pub notes: Vec<String>,
 }
 
-/// A dependency row attached to an occurrence.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct CredentialDependency {
     pub scan_id: i64,
@@ -145,7 +135,6 @@ pub struct CredentialDependency {
     pub dependency: super::inventory::Dependency,
 }
 
-/// One policy evaluation of a scan.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Audit {
     pub id: i64,
@@ -178,7 +167,6 @@ impl Audit {
     }
 }
 
-/// A security or policy problem attached to a credential or one of its occurrences.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Finding {
     pub id: String,
@@ -197,7 +185,6 @@ pub struct Finding {
 }
 
 impl Finding {
-    /// Stable identity used to compare findings between audits.
     pub fn fingerprint(&self) -> String {
         format!(
             "{}|{}|{}",
@@ -208,7 +195,6 @@ impl Finding {
     }
 }
 
-/// Sanitized record of connector, verification and key activity.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AuditLogEntry {
     pub id: i64,

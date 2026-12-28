@@ -1,11 +1,7 @@
-//! Error type and process exit codes.
-
 use thiserror::Error;
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
-/// Exit codes documented in the README. `scan` and `audit` return `VIOLATIONS`
-/// when findings at or above the configured severity exist.
 pub mod exit_code {
     pub const SUCCESS: u8 = 0;
     pub const VIOLATIONS: u8 = 1;
@@ -47,7 +43,6 @@ pub enum Error {
 }
 
 impl Error {
-    /// Advice printed after the error to help the user fix it.
     pub fn hint(&self) -> Option<String> {
         match self {
             Error::NotInitialized(_) => {
@@ -101,7 +96,6 @@ impl From<serde_json::Error> for Error {
 
 impl From<serde_yaml::Error> for Error {
     fn from(error: serde_yaml::Error) -> Self {
-        // serde_yaml messages can quote the offending line; report only the location.
         Error::Other(format!("YAML error: {}", yaml_error_location(&error)))
     }
 }
@@ -120,13 +114,10 @@ impl From<base64::DecodeError> for Error {
 
 impl From<toml::de::Error> for Error {
     fn from(error: toml::de::Error) -> Self {
-        // TOML messages include a source snippet; report only the span.
         Error::Other(format!("TOML parse error at {:?}", error.span()))
     }
 }
 
-/// A location-only description of a YAML error, safe to print even when the
-/// offending document holds secrets.
 pub fn yaml_error_location(error: &serde_yaml::Error) -> String {
     match error.location() {
         Some(location) => format!(

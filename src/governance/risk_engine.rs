@@ -1,9 +1,3 @@
-//! Deterministic policy evaluation and risk scoring.
-//!
-//! `evaluate` turns credentials into findings; it never modifies infrastructure
-//! and never has access to secret values. Findings are deduplicated by a stable
-//! fingerprint (rule, credential, occurrence) so two audits can be compared.
-
 use std::collections::BTreeSet;
 
 use chrono::{DateTime, Utc};
@@ -19,13 +13,11 @@ use crate::util::short_hash;
 
 pub struct RuleDef {
     pub id: &'static str,
-    /// Stable name used in policies, reports and SARIF rule ids.
     pub name: &'static str,
     pub title: &'static str,
     pub help: &'static str,
 }
 
-/// The rule catalog. Every finding belongs to exactly one of these.
 pub const RULES: &[RuleDef] = &[
     RuleDef {
         id: "SSI001",
@@ -123,7 +115,6 @@ pub fn rule(name: &str) -> &'static RuleDef {
         .expect("rule name is validated")
 }
 
-/// Severity used when a policy does not override it.
 pub fn default_severity(rule_name: &str, environment: Environment) -> Severity {
     use Severity::*;
     match (rule_name, environment) {
@@ -239,7 +230,6 @@ fn build(
     }
 }
 
-/// Evaluate every credential against the policy.
 pub fn evaluate(
     policy: &Policy,
     policy_sha256: &str,
@@ -266,7 +256,6 @@ pub fn evaluate(
             .map(|occurrence| occurrence.describe())
             .collect();
 
-        // ------------------------------------------------ credential-level rules
         match view.owner_status {
             OwnerStatus::None if rules.require_owner => findings.push(build(
                 policy,
@@ -498,7 +487,6 @@ pub fn evaluate(
             ));
         }
 
-        // ------------------------------------------------ occurrence-level rules
         for occurrence in &live {
             let environment = occurrence.environment;
             let rules = policy.rules_for(environment);
@@ -634,12 +622,10 @@ pub fn evaluate(
     findings
 }
 
-/// Whether a finding of `severity` meets a `--fail-on` threshold.
 pub fn exceeds(severity: Severity, threshold: Severity) -> bool {
     severity <= threshold
 }
 
-/// Attach the aggregated risk to each credential based on its findings.
 pub fn apply_risk(views: &mut [CredentialView], findings: &[Finding]) {
     for view in views {
         let severities: Vec<Severity> = findings
@@ -709,8 +695,6 @@ mod tests {
         }
     }
 
-    /// A view aggregated the way `core::correlation` does it: the primary
-    /// environment is the most sensitive one among the occurrences.
     fn view(occurrences: Vec<Occurrence>) -> CredentialView {
         let stamp = now();
         let mut environments: Vec<Environment> = occurrences
@@ -809,7 +793,6 @@ mod tests {
 
         apply_risk(&mut views, &findings);
         assert_eq!(views[0].risk.level, RiskLevel::Critical);
-        // 40 + 40 + 25 + 25 = 130, capped at 100.
         assert_eq!(views[0].risk.score, 100);
         assert_eq!(views[0].risk.findings.get("critical"), Some(&2));
     }
@@ -841,7 +824,6 @@ mod tests {
                 "aws",
             ),
         ]);
-        // Production also demands an owner and a rotation policy under the default policy.
         assert_eq!(
             names(&evaluate(&policy, "sha", &[same], now())),
             vec![

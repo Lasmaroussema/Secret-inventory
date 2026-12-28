@@ -1,14 +1,3 @@
-//! GitLab connector: project and group CI/CD variables.
-//!
-//! GitLab's API returns variable values to any token with the Maintainer role.
-//! SSI records metadata by default and only uses values when `read_values` is
-//! enabled. Variables are recognized as credentials when their key looks secret
-//! (`DEPLOY_TOKEN`) or GitLab masks them, since masking is only possible for
-//! values GitLab treats as secret.
-//!
-//! Required token scope: `read_api` (plus Maintainer for values). All requests
-//! are `GET`.
-
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -36,13 +25,10 @@ pub struct GitlabConnector {
     source: Source,
 }
 
-/// A project or group whose variables are inventoried.
 struct Scope {
     resource_id: String,
     resource_type: &'static str,
-    /// Human-readable `group/project` path.
     location: String,
-    /// Top-level group, used as inferred owner.
     owner: Option<String>,
 }
 
@@ -82,9 +68,6 @@ impl GitlabConnector {
         vec![("PRIVATE-TOKEN", token.to_string())]
     }
 
-    /// Collect a page-based list. GitLab advertises the next page in the
-    /// `X-Next-Page` header; without it, a page shorter than the page size is
-    /// the last one.
     async fn paged(
         &self,
         client: &reqwest::Client,
@@ -142,7 +125,6 @@ fn stamp(variable: &Value, key: &str) -> Option<chrono::DateTime<chrono::Utc>> {
         .and_then(flexible_date)
 }
 
-/// Variables that hold credentials: secret-looking keys or masked variables.
 fn is_credential(key: &str, masked: bool) -> bool {
     masked || key_is_secret_like(key)
 }
@@ -175,7 +157,6 @@ fn occurrence(
         flag(variable, "hidden").to_string(),
     );
     tags.insert("environment_scope".to_string(), environment_scope.clone());
-    // A variable scoped to one GitLab environment belongs to that environment.
     if environment_scope != "*" {
         tags.insert("environment".to_string(), environment_scope.clone());
     }
@@ -382,7 +363,6 @@ impl Connector for GitlabConnector {
                     if !value.trim().is_empty() && !is_env_reference(&value) {
                         classified = classify_leaf(key, key, &value, ctx.detector, true);
                         if classified.is_empty() {
-                            // Masked variables are secret by definition even when nothing in the name or format says so.
                             classified.push(Classified {
                                 field: key.to_string(),
                                 secret: value.clone(),

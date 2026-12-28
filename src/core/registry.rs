@@ -1,9 +1,3 @@
-//! Connector registry and provider catalog.
-//!
-//! `CATALOG` is the single source of truth for what `ssi providers` prints and
-//! for which options each source accepts. `build` validates a source against it
-//! and instantiates the matching connector.
-
 use crate::config::AppConfig;
 use crate::connectors::base::{Capabilities, Connector};
 use crate::error::{Error, Result};
@@ -12,14 +6,11 @@ use crate::models::Source;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
     Implemented,
-    /// Known provider, connector not available in this version.
     Planned,
-    /// Implemented, but left out of this build because its cargo feature is off.
     NotBuilt,
 }
 
 impl Status {
-    /// The word `ssi providers` prints for this status.
     pub fn label(&self) -> &'static str {
         match self {
             Status::Implemented => "available",
@@ -28,7 +19,6 @@ impl Status {
         }
     }
 
-    /// The error that stops a source of a provider with this status.
     pub fn unavailable(&self, name: &str) -> Option<Error> {
         match self {
             Status::Implemented => None,
@@ -46,11 +36,9 @@ pub struct ProviderInfo {
     pub name: &'static str,
     pub display_name: &'static str,
     pub status: Status,
-    /// Product roadmap priority (P0 first).
     pub priority: &'static str,
     pub scope: &'static str,
     pub capabilities: Capabilities,
-    /// `(option, required, help)`
     pub options: &'static [(&'static str, bool, &'static str)],
     pub permissions: &'static str,
 }
@@ -63,7 +51,6 @@ const METADATA: Capabilities = Capabilities {
     dependencies: false,
 };
 
-/// Every provider SSI knows about.
 pub const CATALOG: &[ProviderInfo] = &[
     ProviderInfo {
         name: "filesystem",
@@ -111,7 +98,6 @@ pub const CATALOG: &[ProviderInfo] = &[
     ProviderInfo {
         name: "aws",
         display_name: "AWS",
-        // The AWS SDK is an optional dependency, so the connector exists only with its feature.
         status: if cfg!(feature = "aws") {
             Status::Implemented
         } else {
@@ -211,32 +197,63 @@ pub const CATALOG: &[ProviderInfo] = &[
     ProviderInfo {
         name: "azure",
         display_name: "Azure Key Vault",
-        status: Status::Planned,
+        status: Status::Implemented,
         priority: "P2",
-        scope: "Secret metadata and access configuration",
-        capabilities: METADATA,
-        options: &[],
-        permissions: "Not available yet: the connector is planned for a later release.",
+        scope: "Key Vault secrets (metadata, tags, expiration, enabled state)",
+        capabilities: Capabilities {
+            metadata: true,
+            values: true,
+            validity: false,
+            permissions: false,
+            dependencies: false,
+        },
+        options: &[
+            ("vault_url", true, "Key Vault URL (e.g. https://my-vault.vault.azure.net)"),
+            ("token_env", false, "Environment variable holding the access token (default AZURE_ACCESS_TOKEN)"),
+            ("read_values", false, "Read secret values to fingerprint them (default false: metadata only)"),
+            ("api_version", false, "Key Vault REST API version (default 7.4)"),
+            ("ca_cert", false, "PEM file with a private CA"),
+        ],
+        permissions: "Data-plane `secrets/list` (or RBAC role); add `secrets/get` when reading values.",
     },
     ProviderInfo {
         name: "gcp",
         display_name: "GCP Secret Manager",
-        status: Status::Planned,
+        status: Status::Implemented,
         priority: "P2",
-        scope: "Secret metadata and IAM",
-        capabilities: METADATA,
-        options: &[],
-        permissions: "Not available yet: the connector is planned for a later release.",
+        scope: "Secret Manager secrets (metadata, labels, rotation schedule, expiration)",
+        capabilities: Capabilities {
+            metadata: true,
+            values: true,
+            validity: false,
+            permissions: false,
+            dependencies: false,
+        },
+        options: &[
+            ("project", true, "GCP project ID or number"),
+            ("token_env", false, "Environment variable holding the access token (default GCP_ACCESS_TOKEN)"),
+            ("api_url", false, "Secret Manager API base URL (default https://secretmanager.googleapis.com)"),
+            ("read_values", false, "Access latest secret payloads to fingerprint values (default false: metadata only)"),
+            ("ca_cert", false, "PEM file with a private CA"),
+        ],
+        permissions: "IAM: `secretmanager.secrets.list`; add `secretmanager.versions.access` when reading values.",
     },
     ProviderInfo {
         name: "jenkins",
         display_name: "Jenkins",
-        status: Status::Planned,
+        status: Status::Implemented,
         priority: "P2",
-        scope: "Credential metadata",
+        scope: "Credential metadata from a Jenkins credentials store",
         capabilities: METADATA,
-        options: &[],
-        permissions: "Not available yet: the connector is planned for a later release.",
+        options: &[
+            ("url", true, "Jenkins base URL"),
+            ("user", false, "Jenkins username for HTTP Basic auth (uses Bearer auth if omitted)"),
+            ("token_env", false, "Environment variable holding the API token (default JENKINS_TOKEN)"),
+            ("store", false, "Credentials store name (default system)"),
+            ("domain", false, "Credentials domain name (default _ for global)"),
+            ("ca_cert", false, "PEM file with a private CA"),
+        ],
+        permissions: "Permission: `Credentials/View`. Jenkins never exposes secret values via its REST API.",
     },
 ];
 
@@ -244,7 +261,6 @@ pub fn provider(name: &str) -> Option<&'static ProviderInfo> {
     CATALOG.iter().find(|provider| provider.name == name)
 }
 
-/// Validate a source against the catalog and instantiate its connector.
 pub fn build(source: &Source, config: &AppConfig) -> Result<Box<dyn Connector>> {
     let info = provider(&source.provider).ok_or_else(|| {
         Error::InvalidInput(format!(
@@ -294,12 +310,20 @@ pub fn build(source: &Source, config: &AppConfig) -> Result<Box<dyn Connector>> 
         "vault" => Ok(Box::new(crate::connectors::vault::VaultConnector::new(
             source,
         ))),
+        "azure" => Ok(Box::new(
+            crate::connectors::azure::AzureKeyVaultConnector::new(source),
+        )),
+        "gcp" => Ok(Box::new(
+            crate::connectors::gcp::GcpSecretManagerConnector::new(source),
+        )),
+        "jenkins" => Ok(Box::new(
+            crate::connectors::jenkins::JenkinsConnector::new(source),
+        )),
         "aws" => {
             #[cfg(feature = "aws")]
             {
                 Ok(Box::new(crate::connectors::aws::AwsConnector::new(source)))
             }
-            // Not reached: `aws` is `NotBuilt` and rejected above without the feature.
             #[cfg(not(feature = "aws"))]
             {
                 Err(Error::Unsupported(format!(
@@ -335,7 +359,6 @@ mod tests {
         }
     }
 
-    /// `Box<dyn Connector>` is not `Debug`, so `unwrap_err` cannot be used.
     fn error_of(result: Result<Box<dyn Connector>>) -> String {
         match result {
             Ok(_) => panic!("expected the source to be rejected"),
@@ -375,7 +398,18 @@ mod tests {
         let error = error_of(build(&source("filesystem", &[]), &config));
         assert!(error.contains("requires the `path` option"), "{error}");
         let error = error_of(build(&source("azure", &[]), &config));
-        assert!(error.contains("planned"), "{error}");
+        assert!(error.contains("requires the `vault_url` option"), "{error}");
+        let error = error_of(build(&source("gcp", &[]), &config));
+        assert!(error.contains("requires the `project` option"), "{error}");
+        let error = error_of(build(&source("jenkins", &[]), &config));
+        assert!(error.contains("requires the `url` option"), "{error}");
+        assert!(build(
+            &source("azure", &[("vault_url", json!("https://example.vault.azure.net"))]),
+            &config
+        )
+        .is_ok());
+        assert!(build(&source("gcp", &[("project", json!("my-proj"))]), &config).is_ok());
+        assert!(build(&source("jenkins", &[("url", json!("https://ci.example"))]), &config).is_ok());
         assert!(build(&source("filesystem", &[("path", json!("."))]), &config).is_ok());
     }
 

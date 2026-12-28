@@ -1,6 +1,3 @@
-//! Command implementations. Each handler prints its own output and returns the
-//! process exit code.
-
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -29,8 +26,6 @@ use crate::output::colors;
 use crate::reporting::{self, terminal, Stats};
 use crate::storage::repositories;
 use crate::storage::Database;
-
-// ------------------------------------------------------------------- helpers
 
 fn print_json(value: &impl Serialize) -> Result<()> {
     println!("{}", serde_json::to_string_pretty(value)?);
@@ -90,7 +85,6 @@ fn source_not_found(name: &str) -> Error {
     Error::NotFound(format!("source `{name}`; run `ssi sources list`"))
 }
 
-/// A source by name, whether registered with `ssi connect` or declared in ssi.yaml.
 fn find_source(app: &App, conn: &Connection, name: &str) -> Result<Source> {
     app.all_sources(conn)?
         .into_iter()
@@ -300,8 +294,6 @@ fn stats_text(stats: &Stats, scan: &Scan) -> String {
     lines.join("\n")
 }
 
-// ---------------------------------------------------------------------- init
-
 pub fn init(app: &App) -> Result<u8> {
     let already = app.initialized();
     let db = Database::create(&app.data_dir)?;
@@ -361,8 +353,6 @@ pub fn init(app: &App) -> Result<u8> {
     app.out.info("Next: `ssi connect filesystem ./infrastructure` registers a directory, then `ssi scan` builds the inventory.");
     Ok(exit_code::SUCCESS)
 }
-
-// ------------------------------------------------------------------- connect
 
 fn source_config(command: &ConnectCommand) -> SourceConfig {
     let flag = |on: bool, value: bool| if on { Some(value) } else { None };
@@ -469,6 +459,62 @@ fn source_config(command: &ConnectCommand) -> SourceConfig {
                 .as_ref()
                 .map(|path| path.to_string_lossy().to_string()),
         },
+        ConnectCommand::Azure {
+            name,
+            vault_url,
+            token_env,
+            read_values,
+            api_version,
+            ca_cert,
+        } => SourceConfig::Azure {
+            name: name.clone().unwrap_or_else(|| "azure".to_string()),
+            vault_url: vault_url.clone(),
+            token_env: Some(token_env.clone())
+                .filter(|value| value.as_str() != "AZURE_ACCESS_TOKEN"),
+            read_values: flag(*read_values, true),
+            api_version: Some(api_version.clone()).filter(|value| value.as_str() != "7.4"),
+            ca_cert: ca_cert
+                .as_ref()
+                .map(|path| path.to_string_lossy().to_string()),
+        },
+        ConnectCommand::Gcp {
+            name,
+            project,
+            token_env,
+            api_url,
+            read_values,
+            ca_cert,
+        } => SourceConfig::Gcp {
+            name: name.clone().unwrap_or_else(|| "gcp".to_string()),
+            project: project.clone(),
+            token_env: Some(token_env.clone())
+                .filter(|value| value.as_str() != "GCP_ACCESS_TOKEN"),
+            api_url: Some(api_url.clone())
+                .filter(|value| value.as_str() != "https://secretmanager.googleapis.com"),
+            read_values: flag(*read_values, true),
+            ca_cert: ca_cert
+                .as_ref()
+                .map(|path| path.to_string_lossy().to_string()),
+        },
+        ConnectCommand::Jenkins {
+            name,
+            url,
+            user,
+            token_env,
+            store,
+            domain,
+            ca_cert,
+        } => SourceConfig::Jenkins {
+            name: name.clone().unwrap_or_else(|| "jenkins".to_string()),
+            url: url.clone(),
+            user: user.clone(),
+            token_env: Some(token_env.clone()).filter(|value| value.as_str() != "JENKINS_TOKEN"),
+            store: Some(store.clone()).filter(|value| value.as_str() != "system"),
+            domain: Some(domain.clone()).filter(|value| value.as_str() != "_"),
+            ca_cert: ca_cert
+                .as_ref()
+                .map(|path| path.to_string_lossy().to_string()),
+        },
     }
 }
 
@@ -481,7 +527,6 @@ pub fn connect(app: &App, command: ConnectCommand) -> Result<u8> {
             source.name
         )));
     }
-    // Validates the options against the provider catalog without any network call.
     registry::build(&source, &app.config)?;
     let existing = repositories::get_source(db.conn(), &source.name)?;
     if let Some(existing) = &existing {
@@ -519,8 +564,6 @@ pub fn connect(app: &App, command: ConnectCommand) -> Result<u8> {
     ));
     Ok(exit_code::SUCCESS)
 }
-
-// ------------------------------------------------------------------- sources
 
 fn sources_table(sources: &[Source]) -> comfy_table::Table {
     let mut table = terminal::new_table(&["NAME", "PROVIDER", "ENABLED", "ORIGIN", "OPTIONS"]);
@@ -657,8 +700,6 @@ pub async fn sources(app: &App, command: SourcesCommand) -> Result<u8> {
     Ok(exit_code::SUCCESS)
 }
 
-// ---------------------------------------------------------------- providers
-
 pub fn providers(app: &App) -> Result<u8> {
     let yes = |value: bool| {
         if value {
@@ -688,8 +729,6 @@ pub fn providers(app: &App) -> Result<u8> {
         ]);
     }
     app.out.emit(&table.to_string());
-    // Options are documented for every implemented connector, including one that
-    // this build left out: its sources can still be declared in ssi.yaml.
     for provider in registry::CATALOG
         .iter()
         .filter(|provider| provider.status != registry::Status::Planned)
@@ -717,8 +756,6 @@ pub fn providers(app: &App) -> Result<u8> {
     app.out.print(terminal::storage_kinds_lines());
     Ok(exit_code::SUCCESS)
 }
-
-// ---------------------------------------------------------------------- scan
 
 pub async fn scan(app: &App, args: ScanArgs) -> Result<u8> {
     let options = ScanOptions {
@@ -837,8 +874,6 @@ fn print_run_notes(app: &App, runs: &[SourceRun]) {
         app.out.info(lines.join("\n"));
     }
 }
-
-// ----------------------------------------------------------------- inventory
 
 fn matches_filters(
     view: &CredentialView,
@@ -1084,8 +1119,6 @@ pub fn inventory(app: &App, command: InventoryCommand) -> Result<u8> {
     Ok(exit_code::SUCCESS)
 }
 
-// ------------------------------------------------------------------- inspect
-
 pub fn inspect(app: &App, args: InspectArgs) -> Result<u8> {
     let db = app.database()?;
     let conn = db.conn();
@@ -1152,7 +1185,6 @@ pub fn inspect(app: &App, args: InspectArgs) -> Result<u8> {
                 .unwrap_or_default()
         )));
     };
-    // How the environment of each copy was determined, in the copy's order.
     let mut methods: Vec<String> = Vec::new();
     for occurrence in &view.occurrences {
         let method = format!(
@@ -1295,8 +1327,6 @@ pub fn inspect(app: &App, args: InspectArgs) -> Result<u8> {
     Ok(exit_code::SUCCESS)
 }
 
-// --------------------------------------------------------------------- audit
-
 pub fn audit(app: &App, args: AuditArgs) -> Result<u8> {
     let db = app.database()?;
     let conn = db.conn();
@@ -1348,8 +1378,6 @@ pub fn audit(app: &App, args: AuditArgs) -> Result<u8> {
     }
     Ok(code)
 }
-
-// ---------------------------------------------------------------------- diff
 
 pub fn diff(app: &App, args: DiffArgs) -> Result<u8> {
     let db = app.database()?;
@@ -1409,8 +1437,6 @@ pub fn diff(app: &App, args: DiffArgs) -> Result<u8> {
     Ok(exit_code::SUCCESS)
 }
 
-// --------------------------------------------------------------------- graph
-
 pub fn graph(app: &App, args: GraphArgs) -> Result<u8> {
     let db = app.database()?;
     let conn = db.conn();
@@ -1447,8 +1473,6 @@ pub fn graph(app: &App, args: GraphArgs) -> Result<u8> {
     write_output(app, args.out.as_deref(), &text)?;
     Ok(exit_code::SUCCESS)
 }
-
-// -------------------------------------------------------------------- export
 
 pub fn export(app: &App, args: ExportArgs) -> Result<u8> {
     let db = app.database()?;
@@ -1528,8 +1552,6 @@ pub fn export(app: &App, args: ExportArgs) -> Result<u8> {
     Ok(exit_code::SUCCESS)
 }
 
-// -------------------------------------------------------------------- policy
-
 pub fn policy(app: &App, command: PolicyCommand) -> Result<u8> {
     match command {
         PolicyCommand::Validate { file } => {
@@ -1569,8 +1591,6 @@ pub fn policy(app: &App, command: PolicyCommand) -> Result<u8> {
     }
     Ok(exit_code::SUCCESS)
 }
-
-// ----------------------------------------------------------------------- key
 
 pub fn key(app: &App, command: KeyCommand) -> Result<u8> {
     let db = app.database()?;
@@ -1656,11 +1676,8 @@ pub fn key(app: &App, command: KeyCommand) -> Result<u8> {
     Ok(exit_code::SUCCESS)
 }
 
-// ----------------------------------------------------------------------- log
-
 pub fn log(app: &App, args: LogArgs) -> Result<u8> {
     let db = app.database()?;
-    // A scan filter needs the whole log before it can be applied.
     let fetch = if args.scan.is_some() {
         100_000
     } else {

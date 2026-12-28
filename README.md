@@ -1,9 +1,9 @@
 # Secrets Sprawl Inventory (`ssi`)
 
 `ssi` is a local-first, read-only CLI that finds credentials spread across files, Terraform state,
-Kubernetes, AWS, GitHub, GitLab and HashiCorp Vault, groups duplicate copies with keyed
-HMAC-SHA-256 fingerprints, and flags policy violations. Plaintext secret values are never stored,
-printed or transmitted.
+Kubernetes, AWS, Azure Key Vault, GCP Secret Manager, GitHub, GitLab, Jenkins and HashiCorp Vault,
+groups duplicate copies with keyed HMAC-SHA-256 fingerprints, and flags policy violations. Plaintext
+secret values are never stored, printed or transmitted.
 
 ## Installation
 
@@ -48,7 +48,7 @@ ssi diff --latest                     # compare the last two scans
 ssi export --format sarif --out findings.sarif
 ```
 
-Other useful commands: `ssi connect <kubernetes|aws|github|gitlab|vault>`, `ssi sources`,
+Other useful commands: `ssi connect <kubernetes|aws|azure|gcp|github|gitlab|jenkins|vault>`, `ssi sources`,
 `ssi providers`, `ssi audit`, `ssi graph`, `ssi policy`, `ssi key`, `ssi log`, and
 `ssi completions <bash|zsh|fish|powershell>`. Run `ssi <command> --help` for options.
 

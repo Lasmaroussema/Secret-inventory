@@ -1,11 +1,3 @@
-//! Scan orchestration: connectors, normalization, storage and policy evaluation.
-//!
-//! Sources are scanned one after another (bounded API usage, predictable
-//! output). Observations are normalized as soon as a connector returns, so
-//! plaintext values live only for the moment between discovery and
-//! fingerprinting. Every scan appends its observations, which makes it an
-//! inventory snapshot that later scans can be compared against.
-
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -33,18 +25,13 @@ use crate::models::{
 };
 use crate::storage::repositories;
 
-/// Upper bound on resources processed by a single connector run.
 pub const DEFAULT_MAX_RESOURCES: usize = 10_000;
 
 pub struct ScanOptions {
-    /// Source names to scan; `None` scans every enabled source.
     pub sources: Option<Vec<String>>,
     pub policy_path: Option<PathBuf>,
-    /// Evaluate the policy after scanning.
     pub audit: bool,
-    /// Run opt-in network validity checks for supported token types.
     pub verify: bool,
-    /// Lowest severity that makes the command exit with code 1.
     pub fail_on: Severity,
 }
 
@@ -54,7 +41,6 @@ pub struct ScanReport {
     pub credential_count: usize,
     pub duplicate_count: usize,
     pub new_credentials: usize,
-    /// Credentials left from before a fingerprint key rotation.
     pub stale_credentials: usize,
     pub key_created: bool,
     pub audit: Option<Audit>,
@@ -87,7 +73,6 @@ fn run_status(error: &Error) -> SourceRunStatus {
     }
 }
 
-/// Run every selected source and store the result as a new snapshot.
 pub async fn run_scan(app: &App, opts: &ScanOptions) -> Result<ScanReport> {
     let db = app.database()?;
     let conn = db.conn();
@@ -216,7 +201,6 @@ pub async fn run_scan(app: &App, opts: &ScanOptions) -> Result<ScanReport> {
                     )?;
                 }
                 for raw in discovery.occurrences {
-                    // Locations only: a trace must never carry a value.
                     app.out.trace(format!(
                         "  {} {} `{}` at {}",
                         raw.provider, raw.resource_type, raw.resource_id, raw.location
@@ -281,8 +265,6 @@ pub async fn run_scan(app: &App, opts: &ScanOptions) -> Result<ScanReport> {
         runs.push(run);
     }
 
-    // Relationships are resolved once every source has been discovered, so a
-    // manifest in a repository can be attached to the live Secret it references.
     let (dependencies, unresolved) = resolve_links(scan_id, &staged, links);
     repositories::store_dependencies(conn, &dependencies)?;
     if unresolved > 0 {
@@ -381,7 +363,6 @@ pub async fn run_scan(app: &App, opts: &ScanOptions) -> Result<ScanReport> {
     Ok(report)
 }
 
-/// Process exit code for a scan: an incomplete scan wins over violations.
 pub fn exit_code(status: ScanStatus, audit: Option<&Audit>, fail_on: Severity) -> u8 {
     match status {
         ScanStatus::Partial => exit_code::PARTIAL,
@@ -399,7 +380,6 @@ pub fn exit_code(status: ScanStatus, audit: Option<&Audit>, fail_on: Severity) -
     }
 }
 
-/// Attach each emitted relationship to the occurrences it targets.
 fn resolve_links(
     scan_id: i64,
     staged: &[NewOccurrence],
@@ -480,7 +460,6 @@ fn resolve_links(
     (dependencies, unresolved)
 }
 
-/// Evaluate a policy against a stored snapshot and record the result as an audit.
 pub fn run_audit(
     conn: &Connection,
     policy: &Loaded,
@@ -548,7 +527,6 @@ pub fn run_audit(
     })
 }
 
-/// Credential views of a snapshot with the risk from its latest audit.
 pub fn views_for_scan(
     conn: &Connection,
     scan_id: i64,

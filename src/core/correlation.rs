@@ -1,6 +1,3 @@
-//! Correlation and aggregation: the occurrences of one scan grouped by logical
-//! credential, with credential-level attributes derived from all copies.
-
 use std::collections::BTreeSet;
 
 use chrono::{DateTime, Utc};
@@ -11,7 +8,6 @@ use crate::models::common::{Environment, OccurrenceKind};
 use crate::models::{Credential, CredentialDependency, CredentialView, Occurrence, RiskSummary};
 use crate::util::short_fingerprint;
 
-/// Group occurrences by credential and derive the credential-level view.
 pub fn build_views(
     credentials: &[Credential],
     occurrences: Vec<Occurrence>,
@@ -66,7 +62,6 @@ fn view_of(
     let mut deadlines = Vec::new();
 
     for occurrence in &mut occurrences {
-        // Recompute the rotation with the policy in effect for this evaluation.
         let outcome = expiration::evaluate(
             rotation,
             occurrence.credential_type,

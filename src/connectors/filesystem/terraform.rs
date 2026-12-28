@@ -1,11 +1,3 @@
-//! Terraform state parser.
-//!
-//! State files frequently hold secret values in plaintext: `secret_string`,
-//! SecureString values, `random_password` results, IAM secret keys and
-//! Kubernetes Secret data. That makes them a prime sprawl location. The parser
-//! also links IAM access keys to the policy documents found in the same state,
-//! which is the only permission information SSI can read without calling a cloud API.
-
 use std::collections::BTreeMap;
 
 use serde_json::Value;
@@ -43,7 +35,6 @@ pub(crate) fn parse(
         .map(|items| items.iter().collect())
         .unwrap_or_default();
 
-    // ---- pass 1: IAM policy documents and parent Secrets Manager metadata ----
     let mut managed: BTreeMap<String, Vec<PermissionStatement>> = BTreeMap::new();
     let mut attached: BTreeMap<String, Vec<PermissionStatement>> = BTreeMap::new();
     let mut pending: Vec<(String, String)> = Vec::new();
@@ -131,7 +122,6 @@ pub(crate) fn parse(
         }
     }
 
-    // ---- pass 2: credentials ----
     for resource in &resources {
         let kind = text_of(resource, "type");
         let name = text_of(resource, "name");
@@ -233,7 +223,6 @@ fn strings(value: Option<&Value>) -> Vec<String> {
     }
 }
 
-/// Statements of an IAM policy document (a JSON string in state).
 fn policy_document(value: Option<&Value>) -> Option<Vec<PermissionStatement>> {
     let value = match value? {
         Value::String(text) => serde_json::from_str::<Value>(text).ok()?,
@@ -616,7 +605,6 @@ fn leaf(
     }
 }
 
-/// Any other managed resource: classify leaves by key name and known formats.
 fn generic(
     attrs: &Value,
     kind: &str,
@@ -734,7 +722,6 @@ mod tests {
             "null sensitive values are skipped"
         );
 
-        // The same value in three resources.
         let addresses = [
             "aws_secretsmanager_secret_version.db",
             "aws_ssm_parameter.db_password",

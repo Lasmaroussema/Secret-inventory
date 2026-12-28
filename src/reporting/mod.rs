@@ -1,5 +1,3 @@
-//! Reporting: terminal tables, statistics and machine-readable exports.
-
 pub mod export;
 pub mod stats;
 pub mod terminal;

@@ -1,8 +1,3 @@
-//! Enumerations and small helpers shared by every layer of SSI.
-//!
-//! All enums serialize as snake_case strings so the same vocabulary is used in
-//! SQLite, JSON, CSV and SARIF output.
-
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -15,7 +10,6 @@ macro_rules! str_enum {
             $(#[doc = $text] $variant,)+
         }
 
-        // `ALL`, `parse` and `names` exist for every enumeration; not every one of them is used.
         impl $name {
             #[allow(dead_code)]
             pub const ALL: &'static [$name] = &[$($name::$variant),+];
@@ -46,7 +40,7 @@ macro_rules! str_enum {
 
 pub(crate) use str_enum;
 
-str_enum!(/// Environment a credential belongs to. `Unknown` is explicit, never guessed silently.
+str_enum!(
     Environment {
         Development => "development",
         Testing => "testing",
@@ -58,8 +52,6 @@ str_enum!(/// Environment a credential belongs to. `Unknown` is explicit, never 
 );
 
 impl Environment {
-    /// Rank by blast radius. When one credential appears in several environments the
-    /// highest-ranked one is treated as the primary environment.
     pub fn rank(self) -> u8 {
         match self {
             Environment::Production => 5,
@@ -71,7 +63,6 @@ impl Environment {
         }
     }
 
-    /// Resolve an environment from free-form labels such as `prod`, `PRD`, `qa`.
     pub fn from_label(label: &str) -> Option<Environment> {
         let token = label.trim().to_ascii_lowercase();
         match token.as_str() {
@@ -93,7 +84,7 @@ impl Environment {
     }
 }
 
-str_enum!(/// Classification of a credential, used for reporting and rotation policy lookup.
+str_enum!(
     CredentialType {
         AwsAccessKey => "aws_access_key",
         AwsSecretKey => "aws_secret_key",
@@ -111,7 +102,6 @@ str_enum!(/// Classification of a credential, used for reporting and rotation po
 );
 
 impl CredentialType {
-    /// Higher values win when occurrences of one credential disagree about the type.
     pub fn specificity(self) -> u8 {
         match self {
             CredentialType::AwsAccessKey | CredentialType::AwsSecretKey => 10,
@@ -126,7 +116,7 @@ impl CredentialType {
     }
 }
 
-str_enum!(/// Whether a credential is still usable.
+str_enum!(
     Validity {
         Valid => "valid",
         Invalid => "invalid",
@@ -136,7 +126,7 @@ str_enum!(/// Whether a credential is still usable.
     }
 );
 
-str_enum!(/// How validity was established. Metadata availability is never reported as verified validity.
+str_enum!(
     ValidityBasis {
         Verified => "verified",
         Metadata => "metadata",
@@ -144,7 +134,7 @@ str_enum!(/// How validity was established. Metadata availability is never repor
     }
 );
 
-str_enum!(/// Confidence carried by a piece of evidence.
+str_enum!(
     Confidence {
         High => "high",
         Medium => "medium",
@@ -158,7 +148,7 @@ impl Default for Confidence {
     }
 }
 
-str_enum!(/// Rotation state derived from `rotation_due_at`.
+str_enum!(
     RotationStatus {
         Current => "current",
         DueSoon => "due_soon",
@@ -168,7 +158,7 @@ str_enum!(/// Rotation state derived from `rotation_due_at`.
     }
 );
 
-str_enum!(/// Severity of a policy finding.
+str_enum!(
     Severity {
         Critical => "critical",
         High => "high",
@@ -179,7 +169,6 @@ str_enum!(/// Severity of a policy finding.
 );
 
 impl Severity {
-    /// Weight used to compute per-credential risk scores.
     pub fn weight(self) -> u32 {
         match self {
             Severity::Critical => 40,
@@ -199,7 +188,7 @@ impl Severity {
     }
 }
 
-str_enum!(/// Aggregated risk of a credential.
+str_enum!(
     RiskLevel {
         Critical => "critical",
         High => "high",
@@ -227,16 +216,12 @@ impl RiskLevel {
     }
 }
 
-/// How the physical copy of a credential was observed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OccurrenceKind {
-    /// The plaintext value was readable and fingerprinted.
     #[default]
     Value,
-    /// Only metadata was observed (value not read, or not exposed by the provider).
     Reference,
-    /// The value exists but is encrypted and cannot be fingerprinted.
     Encrypted,
 }
 
@@ -265,14 +250,11 @@ impl std::fmt::Display for OccurrenceKind {
     }
 }
 
-/// How the identity of a logical credential was established.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum IdentityBasis {
-    /// Keyed HMAC fingerprint of the secret value: equal values correlate.
     #[default]
     Value,
-    /// Hash of the resource locator: identifies the resource, cannot prove equality with other copies.
     Resource,
 }
 
@@ -299,7 +281,7 @@ impl std::fmt::Display for IdentityBasis {
     }
 }
 
-str_enum!(/// Ownership state of a credential.
+str_enum!(
     OwnerStatus {
         Confirmed => "confirmed",
         Inferred => "inferred",
@@ -308,7 +290,7 @@ str_enum!(/// Ownership state of a credential.
     }
 );
 
-str_enum!(/// Whether permission information could be collected.
+str_enum!(
     PermissionStatus {
         Evaluated => "evaluated",
         Partial => "partial",
@@ -317,9 +299,7 @@ str_enum!(/// Whether permission information could be collected.
     }
 );
 
-/// Storage kinds understood by `approved_storage` policies.
 pub mod storage_kinds {
-    /// All storage kinds SSI can report, including those of planned connectors.
     pub const ALL: &[(&str, &str)] = &[
         ("dotenv_file", ".env style files on disk"),
         (
@@ -345,15 +325,9 @@ pub mod storage_kinds {
         ("hashicorp_vault", "HashiCorp Vault KV v2"),
         ("github_actions_secret", "GitHub Actions secrets"),
         ("gitlab_ci_variable", "GitLab CI/CD variables"),
-        ("azure_key_vault", "Azure Key Vault (planned connector)"),
-        (
-            "gcp_secret_manager",
-            "GCP Secret Manager (planned connector)",
-        ),
-        (
-            "jenkins_credential",
-            "Jenkins credentials (planned connector)",
-        ),
+        ("azure_key_vault", "Azure Key Vault secrets"),
+        ("gcp_secret_manager", "GCP Secret Manager secrets"),
+        ("jenkins_credential", "Jenkins credentials"),
     ];
 
     pub const DOTENV_FILE: &str = "dotenv_file";
@@ -365,7 +339,6 @@ pub mod storage_kinds {
     pub const KEYSTORE_FILE: &str = "keystore_file";
     pub const ANSIBLE_VAULT: &str = "ansible_vault";
     pub const TERRAFORM_STATE: &str = "terraform_state";
-    // Only the AWS connector and the tests name these two.
     #[cfg_attr(not(feature = "aws"), allow(dead_code))]
     pub const AWS_SECRETS_MANAGER: &str = "aws_secrets_manager";
     #[cfg_attr(not(feature = "aws"), allow(dead_code))]
@@ -374,8 +347,10 @@ pub mod storage_kinds {
     pub const HASHICORP_VAULT: &str = "hashicorp_vault";
     pub const GITHUB_ACTIONS_SECRET: &str = "github_actions_secret";
     pub const GITLAB_CI_VARIABLE: &str = "gitlab_ci_variable";
+    pub const AZURE_KEY_VAULT: &str = "azure_key_vault";
+    pub const GCP_SECRET_MANAGER: &str = "gcp_secret_manager";
+    pub const JENKINS_CREDENTIAL: &str = "jenkins_credential";
 
-    /// All names that a policy may reference.
     pub fn names() -> Vec<&'static str> {
         ALL.iter().map(|(name, _)| *name).collect()
     }
@@ -385,19 +360,16 @@ pub mod storage_kinds {
     }
 }
 
-/// Format a timestamp the way SSI stores it (RFC 3339, second precision, UTC).
 pub fn ts(value: &DateTime<Utc>) -> String {
     value.to_rfc3339_opts(SecondsFormat::Secs, true)
 }
 
-/// Parse a timestamp stored by SSI. Accepts any RFC 3339 string.
 pub fn parse_ts(text: &str) -> Option<DateTime<Utc>> {
     DateTime::parse_from_rfc3339(text.trim())
         .map(|value| value.with_timezone(&Utc))
         .ok()
 }
 
-/// Convert Unix seconds (as used by cloud APIs and JWT claims) to a UTC timestamp.
 pub fn epoch_to_utc(seconds: i64) -> Option<DateTime<Utc>> {
     DateTime::from_timestamp(seconds, 0)
 }

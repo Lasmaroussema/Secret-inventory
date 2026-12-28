@@ -1,10 +1,3 @@
-//! Normalization: turn raw connector output into storable occurrences.
-//!
-//! This is the only place where plaintext exists after a connector returns. It
-//! is fingerprinted (and, on explicit request, verified) and then dropped.
-//! Everything the normalizer returns is metadata, enriched with environment,
-//! ownership, rotation and validity together with the evidence for each.
-
 use chrono::{DateTime, Utc};
 
 use crate::core::detection::classifier::key_is_secret_like;
@@ -18,7 +11,6 @@ use crate::models::common::{
 use crate::models::{Credential, Evidence, Occurrence, RawOccurrence, Source};
 use crate::util::redact;
 
-/// Everything the normalizer needs; shared by all connectors of a scan.
 pub struct Normalizer<'a> {
     pub fingerprinter: &'a Fingerprinter,
     pub env_mappings: &'a CompiledMappings,
@@ -32,19 +24,14 @@ pub struct Normalizer<'a> {
     pub endpoints: &'a validity::Endpoints,
 }
 
-/// A normalized occurrence with its logical credential.
 pub struct Normalized {
     pub credential: Credential,
     pub occurrence: Occurrence,
-    /// Result of an opt-in network verification, for the audit log.
     pub verification: Option<(Validity, String)>,
 }
 
-/// Longest value kept for a tag or metadata entry.
 const VALUE_LIMIT: usize = 200;
 
-/// Convert embedded JWT claims into timestamps and make sure no tag or metadata
-/// entry carries secret material.
 fn sanitize(raw: &mut RawOccurrence) {
     raw.expires_at = raw.expires_at.or_else(|| {
         raw.metadata
@@ -67,7 +54,6 @@ fn sanitize(raw: &mut RawOccurrence) {
 }
 
 impl Normalizer<'_> {
-    /// Normalize one raw occurrence. Returns `None` for entries without a location.
     pub async fn normalize(&self, mut raw: RawOccurrence, source: &Source) -> Option<Normalized> {
         sanitize(&mut raw);
         if raw.resource_id.is_empty() && raw.location.is_empty() {
@@ -81,7 +67,6 @@ impl Normalizer<'_> {
             kind = OccurrenceKind::Reference;
         }
 
-        // 1. Identity. The value is used here, for the optional verification, and never again.
         let mut verification = None;
         let mut validity = Validity::Unknown;
         let mut validity_basis = ValidityBasis::None;
@@ -119,7 +104,6 @@ impl Normalizer<'_> {
                 )
             }
         };
-        // The plaintext value is zeroed here.
         drop(secret);
 
         if validity_basis == ValidityBasis::None {
@@ -130,7 +114,6 @@ impl Normalizer<'_> {
             validity_method = method.map(str::to_string);
         }
 
-        // 2. Environment and ownership.
         let namespace = if raw.provider == "filesystem" {
             None
         } else {
@@ -160,7 +143,6 @@ impl Normalizer<'_> {
             },
         );
 
-        // 3. Rotation deadline.
         let rotation = expiration::evaluate(
             self.rotation,
             credential_type,
@@ -175,7 +157,6 @@ impl Normalizer<'_> {
             self.now,
         );
 
-        // 4. Evidence for every derived attribute.
         let mut evidence = raw.evidence.clone();
         if !evidence.iter().any(|item| item.attribute == "identity") {
             evidence.push(
@@ -367,7 +348,6 @@ mod tests {
             env_mappings: mappings,
             owner_mappings: mappings,
             environment_tag_keys: tag_keys,
-            // Distinct from the environment keys, as in the default configuration.
             owner_tag_keys: &["owner", "team"],
             rotation,
             now,
@@ -447,7 +427,6 @@ mod tests {
         );
         assert_eq!(occurrence.environment_source, "tag:environment");
         assert_eq!(occurrence.owner_status, OwnerStatus::None);
-        // Production rule: 90 days from creation.
         assert_eq!(
             occurrence.rotation_status,
             crate::models::RotationStatus::Overdue
@@ -460,7 +439,6 @@ mod tests {
                 .as_deref(),
             Some("2027-01-01T00:00:00Z")
         );
-        // A tag named like a secret is dropped rather than persisted.
         assert!(!occurrence.tags.contains_key("password"));
         assert_eq!(occurrence.metadata["note"].chars().count(), VALUE_LIMIT);
         let attributes: Vec<&str> = occurrence

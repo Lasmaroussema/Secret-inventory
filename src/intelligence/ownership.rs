@@ -1,10 +1,3 @@
-//! Ownership resolution.
-//!
-//! Confirmed ownership comes from explicit sources: ownership tags, Kubernetes
-//! labels and annotations, or mappings in `ssi.yaml`. Ownership derived from
-//! context (the organization that owns a repository, for example) is reported as
-//! inferred so that nobody mistakes a guess for an assignment.
-
 use std::collections::BTreeMap;
 
 use crate::intelligence::environment::CompiledMappings;
@@ -15,9 +8,7 @@ pub struct Hints<'a> {
     pub resource_id: &'a str,
     pub namespace: Option<&'a str>,
     pub tags: &'a BTreeMap<String, String>,
-    /// Tag keys that name an owning team, in priority order.
     pub tag_keys: &'a [&'a str],
-    /// Owner suggested by the provider context (repository organization, namespace).
     pub inferred_owner: Option<&'a str>,
 }
 
@@ -55,7 +46,6 @@ impl Resolution {
 }
 
 pub fn resolve(mappings: &CompiledMappings, hints: &Hints) -> Resolution {
-    // 1. Explicit user-defined ownership.
     for (rules, value, source) in [
         (
             &mappings.by_namespace,
@@ -80,7 +70,6 @@ pub fn resolve(mappings: &CompiledMappings, hints: &Hints) -> Resolution {
         }
     }
 
-    // 2. Ownership tags, labels and annotations (case-insensitive key match).
     for key in hints.tag_keys {
         let wanted = key.to_ascii_lowercase();
         for (name, value) in hints.tags {
@@ -90,7 +79,6 @@ pub fn resolve(mappings: &CompiledMappings, hints: &Hints) -> Resolution {
         }
     }
 
-    // 3. Contextual inference.
     if let Some(owner) = hints
         .inferred_owner
         .map(str::trim)
@@ -102,8 +90,6 @@ pub fn resolve(mappings: &CompiledMappings, hints: &Hints) -> Resolution {
     Resolution::none()
 }
 
-/// Combine the ownership of every occurrence into one credential-level value.
-/// Different confirmed owners on different copies is a conflict, not a majority vote.
 pub fn combine(resolutions: &[Resolution]) -> Resolution {
     let mut confirmed: Vec<&str> = Vec::new();
     let mut inferred: Vec<&str> = Vec::new();

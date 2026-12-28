@@ -1,5 +1,3 @@
-//! Inventory statistics for `ssi inventory stats`.
-
 use std::collections::BTreeMap;
 
 use serde::Serialize;
@@ -8,7 +6,6 @@ use crate::governance::policy::Policy;
 use crate::models::common::{OwnerStatus, RiskLevel, Severity};
 use crate::models::{Audit, CredentialView, Occurrence, SourceRun};
 
-/// Distributions and coverage of one snapshot.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Stats {
     pub occurrences: usize,
@@ -42,7 +39,6 @@ fn count<K: std::string::ToString>(map: &mut BTreeMap<String, usize>, key: K) {
     *map.entry(key.to_string()).or_insert(0) += 1;
 }
 
-/// Compute statistics from the views of a snapshot.
 pub fn compute(
     views: &[CredentialView],
     occurrences: &[Occurrence],
@@ -123,7 +119,6 @@ pub fn compute(
 }
 
 impl Stats {
-    /// Percentage of credentials with any ownership information.
     pub fn owner_coverage(&self) -> u32 {
         if self.credentials == 0 {
             return 0;

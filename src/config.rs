@@ -1,10 +1,3 @@
-//! Project configuration (`ssi.yaml`) and source declarations.
-//!
-//! The configuration is optional. It carries everything a team wants to keep in
-//! version control: declared sources, environment and ownership mappings, path
-//! exclusions and the policy to apply. It must never contain credentials; tokens
-//! for connectors are always read from environment variables.
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -16,43 +9,30 @@ use crate::models::scan::Source;
 
 pub const CONFIG_FILE_NAMES: &[&str] = &["ssi.yaml", "ssi.yml"];
 
-/// Top-level `ssi.yaml` document.
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct AppConfig {
-    /// Policy file used by `scan` and `audit` when `--policy` is not given.
     pub policy: Option<String>,
-    /// Glob patterns excluded from every filesystem source, relative to its scan root.
     pub exclude: Vec<String>,
-    /// Largest file the filesystem connector reads, in bytes. Default: 2 MiB.
     pub max_file_size: Option<u64>,
     pub environment: EnvironmentConfig,
     pub ownership: OwnershipConfig,
-    /// Sources declared in version control instead of `ssi connect`.
     pub sources: Vec<SourceConfig>,
 }
 
-/// Explicit mappings. Keys are globs, values are environment or owner names.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Mappings {
-    /// Matched against the file path or secret path of an occurrence.
     pub by_path: BTreeMap<String, String>,
-    /// Matched against the provider resource identifier (ARN, `namespace/name`, repository).
     pub by_resource: BTreeMap<String, String>,
-    /// Matched against the Kubernetes namespace.
     pub by_namespace: BTreeMap<String, String>,
-    /// Matched against the cloud account or subscription id.
     pub by_account: BTreeMap<String, String>,
-    /// Matched against the Kubernetes API server URL.
     pub by_cluster: BTreeMap<String, String>,
 }
 
-/// Environment resolution settings. Explicit mappings always win over tags and heuristics.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct EnvironmentConfig {
-    /// Tag, label or annotation keys whose value names the environment.
     pub tag_keys: Vec<String>,
     pub mappings: Mappings,
 }
@@ -66,12 +46,9 @@ impl Default for EnvironmentConfig {
     }
 }
 
-/// Ownership resolution settings. Tags and explicit mappings count as confirmed
-/// ownership; anything derived from context is reported as inferred.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct OwnershipConfig {
-    /// Tag, label or annotation keys that name an owning team.
     pub tag_keys: Vec<String>,
     pub mappings: Mappings,
 }
@@ -96,8 +73,6 @@ impl Default for OwnershipConfig {
     }
 }
 
-/// A source declared in `ssi.yaml`. The `provider` key selects the variant; the
-/// remaining keys are the connector options documented by `ssi providers`.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(tag = "provider", rename_all = "snake_case")]
 pub enum SourceConfig {
@@ -182,6 +157,44 @@ pub enum SourceConfig {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ca_cert: Option<String>,
     },
+    Azure {
+        name: String,
+        vault_url: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        token_env: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        read_values: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        api_version: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ca_cert: Option<String>,
+    },
+    Gcp {
+        name: String,
+        project: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        token_env: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        api_url: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        read_values: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ca_cert: Option<String>,
+    },
+    Jenkins {
+        name: String,
+        url: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        user: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        token_env: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        store: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        domain: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ca_cert: Option<String>,
+    },
 }
 
 impl SourceConfig {
@@ -192,7 +205,10 @@ impl SourceConfig {
             | SourceConfig::Aws { name, .. }
             | SourceConfig::Github { name, .. }
             | SourceConfig::Gitlab { name, .. }
-            | SourceConfig::Vault { name, .. } => name,
+            | SourceConfig::Vault { name, .. }
+            | SourceConfig::Azure { name, .. }
+            | SourceConfig::Gcp { name, .. }
+            | SourceConfig::Jenkins { name, .. } => name,
         }
     }
 
@@ -204,10 +220,12 @@ impl SourceConfig {
             SourceConfig::Github { .. } => "github",
             SourceConfig::Gitlab { .. } => "gitlab",
             SourceConfig::Vault { .. } => "vault",
+            SourceConfig::Azure { .. } => "azure",
+            SourceConfig::Gcp { .. } => "gcp",
+            SourceConfig::Jenkins { .. } => "jenkins",
         }
     }
 
-    /// Convert to the generic source representation stored in the database.
     pub fn to_source(&self, origin: &str) -> Result<Source> {
         let value = serde_json::to_value(self)?;
         let mut options = BTreeMap::new();
@@ -232,8 +250,6 @@ impl SourceConfig {
 }
 
 impl AppConfig {
-    /// Load configuration from `path` if given, else the first `ssi.yaml`/`ssi.yml`
-    /// in the working directory, else defaults.
     pub fn discover(explicit: Option<&Path>) -> Result<(AppConfig, Option<PathBuf>)> {
         match explicit {
             Some(path) => {
@@ -261,9 +277,7 @@ impl AppConfig {
         })
     }
 
-    /// Parse and validate configuration text.
     fn load_text(text: &str) -> Result<AppConfig> {
-        // serde_yaml errors may quote the offending line, so only the location is reported.
         let config: AppConfig = serde_yaml::from_str(text)
             .map_err(|error| Error::Config(yaml_error_location(&error)))?;
         config.validate()?;
@@ -307,8 +321,6 @@ impl AppConfig {
         Ok(())
     }
 
-    /// Source names are 1 to 64 ASCII letters, digits, `-`, `_` or `.`: easy to
-    /// type, to quote and to use in file names.
     pub fn valid_source_name(name: &str) -> bool {
         !name.is_empty()
             && name.len() <= 64
@@ -317,7 +329,6 @@ impl AppConfig {
             })
     }
 
-    /// Directory of the configuration file, used to resolve relative paths.
     pub fn base_dir(config_path: Option<&Path>) -> PathBuf {
         config_path
             .and_then(|path| path.parent().map(Path::to_path_buf))

@@ -1,10 +1,3 @@
-//! End-to-end tests of the `ssi` binary.
-//!
-//! Every test drives the real executable with its own data directory and a
-//! generated project full of invented credentials, so the workflow, the exit
-//! codes, the configuration file and the security guarantees are checked the
-//! way a user would exercise them.
-
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -16,8 +9,6 @@ use base64::Engine as _;
 use serde_json::Value;
 use tempfile::TempDir;
 
-/// Secret values planted in the fixture project. None of them is real: they are
-/// invented for these tests and must never show up outside the fixture.
 const PLANTED: &[&str] = &[
     "S3cret-Prod-Pass-42",
     "local-dev-pass-1",
@@ -35,8 +26,6 @@ const PLANTED: &[&str] = &[
 
 const SHARED_PASSWORD: &str = "S3cret-Prod-Pass-42";
 
-// ------------------------------------------------------------------ harness
-
 struct Workspace {
     _root: TempDir,
     data: PathBuf,
@@ -44,7 +33,6 @@ struct Workspace {
 }
 
 impl Workspace {
-    /// An empty workspace with separate data and project directories.
     fn empty() -> Workspace {
         let root = tempfile::tempdir().unwrap();
         let project = root.path().join("project");
@@ -56,7 +44,6 @@ impl Workspace {
         }
     }
 
-    /// A workspace whose project holds the credential fixture.
     fn with_fixture() -> Workspace {
         let workspace = Workspace::empty();
         fixture(&workspace.project);
@@ -81,7 +68,6 @@ impl Workspace {
         self.run(args).status.code()
     }
 
-    /// Run a command that must succeed and return its stdout.
     fn ok(&self, args: &[&str]) -> String {
         let output = self.run(args);
         assert_eq!(
@@ -95,7 +81,6 @@ impl Workspace {
         String::from_utf8(output.stdout).unwrap()
     }
 
-    /// Run a command that must exit with `code` and return its stdout.
     fn with_code(&self, code: i32, args: &[&str]) -> String {
         let output = self.run(args);
         assert_eq!(
@@ -113,9 +98,6 @@ impl Workspace {
         parse_json(&self.ok(args), args)
     }
 
-    /// `init`, `connect`, `scan`: an initialized workspace with one snapshot.
-    /// The fixture breaks the default policy, so the scan exits with code 1 and
-    /// still prints its JSON summary.
     fn scanned(&self) -> Value {
         self.ok(&["init"]);
         self.ok(&["connect", "filesystem", ".", "--name", "repo"]);
@@ -146,7 +128,6 @@ fn write(root: &Path, relative: &str, content: &str) {
     fs::write(path, content).unwrap();
 }
 
-/// A small project with credentials in every storage kind SSI recognizes.
 fn fixture(root: &Path) {
     fs::create_dir_all(root).unwrap();
     write(
@@ -187,7 +168,6 @@ fn fixture(root: &Path) {
         "docs/runbook.md",
         "# Runbook\n\nAsk the platform team for the CI token.\nThe old token ghp_Q1w2E3r4T5y6U7i8O9p0A1s2D3f4G5h6J7k8 was revoked.\n",
     );
-    // Credentials published in provider documentation: examples, not secrets.
     write(
         root,
         "docs/examples.md",
@@ -198,7 +178,6 @@ fn fixture(root: &Path) {
         "README.md",
         "# Example app\n\n```\nDATABASE_URL=postgres://user:<your-password>@localhost:5432/app\nAPI_KEY=changeme\n```\n",
     );
-    // Skipped directories and excluded paths are never inventoried.
     write(
         root,
         "node_modules/left-pad/index.js",
@@ -217,12 +196,11 @@ fn fixture(root: &Path) {
              \"secret_id\":\"prod/api\",\"secret_string\":\"{{\\\"api_key\\\":\\\"tf-api-key-4451\\\"}}\"}}}}]}}]}}",
         ),
     );
-    // A file last changed long ago exercises rotation tracking.
     let old = fs::OpenOptions::new()
         .write(true)
         .open(root.join("prod/.env"))
         .unwrap();
-    let stamp = SystemTime::UNIX_EPOCH + Duration::from_secs(1_736_726_400); // 2025-01-13
+    let stamp = SystemTime::UNIX_EPOCH + Duration::from_secs(1_736_726_400);
     old.set_modified(stamp)
         .expect("file modification time can be set");
 }
@@ -244,7 +222,6 @@ fn credential_by_type<'a>(document: &'a Value, credential_type: &str) -> &'a Val
         .unwrap_or_else(|| panic!("no {credential_type} credential in the inventory"))
 }
 
-/// The credential that has an occurrence with the given field value.
 fn credential_with_occurrence<'a>(document: &'a Value, field: &str, value: &str) -> &'a Value {
     document["credentials"]
         .as_array()
@@ -260,7 +237,6 @@ fn credential_with_occurrence<'a>(document: &'a Value, field: &str, value: &str)
         .unwrap_or_else(|| panic!("no occurrence with {field} = {value}"))
 }
 
-/// Every occurrence of an inventory document, as `(location, storage kind)` pairs.
 fn locations(document: &Value) -> Vec<(String, String)> {
     document["credentials"]
         .as_array()
@@ -276,7 +252,6 @@ fn locations(document: &Value) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Sizes and modification times of every file below `root`.
 fn tree_state(root: &Path) -> BTreeMap<PathBuf, (u64, SystemTime)> {
     let mut state = BTreeMap::new();
     let mut pending = vec![root.to_path_buf()];
@@ -294,8 +269,6 @@ fn tree_state(root: &Path) -> BTreeMap<PathBuf, (u64, SystemTime)> {
     }
     state
 }
-
-// -------------------------------------------------------------- help, errors
 
 #[test]
 fn every_command_documents_itself() {
@@ -425,8 +398,6 @@ fn init_is_idempotent_and_keeps_the_fingerprint_key() {
     assert!(status.contains("active key") && status.contains("credentials with other keys"));
 }
 
-// -------------------------------------------------------------------- scans
-
 #[test]
 fn scan_builds_an_inventory_and_exits_1_on_policy_violations() {
     let workspace = Workspace::with_fixture();
@@ -466,7 +437,6 @@ fn scan_builds_an_inventory_and_exits_1_on_policy_violations() {
     let text = workspace.with_code(1, &["scan"]);
     assert!(text.contains("completed") && text.contains("duplicated"));
 
-    // `--fail-on critical` still fails on critical findings; `--no-audit` never does.
     assert_eq!(workspace.code(&["scan", "--fail-on", "critical"]), Some(1));
     let output = workspace.run(&["scan", "--no-audit"]);
     assert_eq!(output.status.code(), Some(0));
@@ -710,8 +680,6 @@ fn inspect_shows_copies_evidence_and_consumers() {
     assert!(String::from_utf8_lossy(&missing.stderr).contains("not found"));
 }
 
-// ------------------------------------------------------------------- policy
-
 #[test]
 fn audit_exit_code_follows_the_fail_on_threshold_and_the_policy() {
     let workspace = Workspace::with_fixture();
@@ -724,7 +692,6 @@ fn audit_exit_code_follows_the_fail_on_threshold_and_the_policy() {
     assert_eq!(workspace.code(&["audit", "--fail-on", "low"]), Some(1));
     assert_eq!(workspace.code(&["audit", "--fail-on", "info"]), Some(1));
 
-    // A policy that approves everything and demands nothing outside storage rules.
     let kinds = [
         "dotenv_file",
         "config_file",
@@ -779,7 +746,6 @@ fn audit_exit_code_follows_the_fail_on_threshold_and_the_policy() {
         .collect();
     assert!(!rules.contains(&"SSI001") && !rules.contains(&"SSI002") && !rules.contains(&"SSI004"));
 
-    // An invalid policy is a configuration error, reported without a stack trace.
     workspace.write(
         "broken.yaml",
         "api_version: v1\nrules:\n  production:\n    unknown_rule: true\n",
@@ -834,8 +800,6 @@ fn sources_can_be_enabled_disabled_and_removed() {
         "removing an unknown source fails"
     );
 }
-
-// ------------------------------------------------------- history and drift
 
 #[test]
 fn diff_reports_what_changed_between_two_snapshots() {
@@ -929,8 +893,6 @@ fn rotating_the_key_breaks_value_comparison_with_earlier_snapshots() {
         .contains("different fingerprint keys")));
 }
 
-// ------------------------------------------------------------------ exports
-
 #[test]
 fn exports_are_well_formed_and_redacted_by_default() {
     let workspace = Workspace::with_fixture();
@@ -999,7 +961,6 @@ fn graph_outputs_dot_and_json() {
     assert!(nodes.iter().any(|node| node["kind"] == "occurrence"));
     assert!(!json["edges"].as_array().unwrap().is_empty());
 
-    // One credential, one environment.
     let inventory = workspace.json(&["inventory", "list", "--format", "json"]);
     let id = credential_by_type(&inventory, "password")["id"]
         .as_str()
@@ -1021,8 +982,6 @@ fn graph_outputs_dot_and_json() {
     assert!(String::from_utf8_lossy(&none.stderr).contains("no credentials match"));
 }
 
-// --------------------------------------------------------------- configuring
-
 #[test]
 fn sources_declared_in_ssi_yaml_are_used_without_connect() {
     let workspace = Workspace::with_fixture();
@@ -1040,7 +999,6 @@ fn sources_declared_in_ssi_yaml_are_used_without_connect() {
     assert_eq!(list["sources"][0]["origin"], "config");
     assert_eq!(list["sources"][0]["name"], "repo");
 
-    // Rotation findings are not policy switches, so only critical findings fail the scan here.
     let summary = workspace.json(&["scan", "--json", "--fail-on", "critical"]);
     assert_eq!(
         summary["audit"]["policy_path"], "team-policy.yaml",
@@ -1137,7 +1095,6 @@ fn environment_and_owner_come_from_tags_then_mappings_then_names() {
         "names are the last resort"
     );
 
-    // A mapping to something that is not an environment is rejected.
     workspace.write(
         "ssi.yaml",
         "environment:\n  mappings:\n    by_path:\n      \"*\": not-a-place\nsources:\n- provider: filesystem\n  name: repo\n  path: .\n",
@@ -1187,14 +1144,11 @@ fn metadata_only_sources_record_locations_without_reading_values() {
     );
 }
 
-// -------------------------------------------------------------- failure modes
-
 #[test]
 fn a_failing_source_makes_the_scan_partial_and_a_lone_failure_is_an_error() {
     let workspace = Workspace::with_fixture();
     workspace.ok(&["init"]);
     workspace.ok(&["connect", "filesystem", ".", "--name", "repo"]);
-    // Port 9 of the loopback interface: nothing listens there, so the call fails fast.
     workspace
         .ssi()
         .args([
@@ -1240,9 +1194,6 @@ fn a_failing_source_makes_the_scan_partial_and_a_lone_failure_is_an_error() {
     assert!(String::from_utf8_lossy(&unknown.stderr).contains("nope"));
 }
 
-// ------------------------------------------------------------------ security
-
-/// Every byte SSI produced, from every output channel of a full session.
 fn session_outputs(workspace: &Workspace) -> Vec<Vec<u8>> {
     let mut outputs = Vec::new();
     let mut record = |output: Output| {
@@ -1343,7 +1294,6 @@ fn no_plaintext_secret_is_ever_printed_or_stored() {
         assert_no_planted_secret(output, &format!("output {index}"));
     }
 
-    // The database, its write-ahead log and shared-memory files, and the key file.
     let mut files = 0;
     let mut pending = vec![workspace.data.clone()];
     while let Some(directory) = pending.pop() {
@@ -1362,7 +1312,6 @@ fn no_plaintext_secret_is_ever_printed_or_stored() {
     }
     assert!(files >= 2, "database and key file exist");
 
-    // Files written by `--out` are checked like stdout.
     workspace.ok(&["export", "--format", "json", "--out", "inventory.json"]);
     workspace.ok(&["export", "--format", "sarif", "--out", "findings.sarif"]);
     workspace.ok(&["graph", "--format", "dot", "--out", "graph.dot"]);
@@ -1370,7 +1319,6 @@ fn no_plaintext_secret_is_ever_printed_or_stored() {
         assert_no_planted_secret(&fs::read(workspace.path(name)).unwrap(), name);
     }
 
-    // And the identity of an AWS key pair is only ever shown redacted.
     let inventory = workspace.json(&["inventory", "list", "--format", "json"]);
     let secret_key = credential_by_type(&inventory, "aws_secret_key");
     assert_eq!(secret_key["identity_hint"], "AKIA****DB8K");
@@ -1429,7 +1377,6 @@ fn files_above_the_size_limit_are_skipped_and_reported() {
     );
 }
 
-/// The inventory of the latest snapshot, for assertions about what a scan found.
 fn summary_view(workspace: &Workspace) -> Value {
     workspace.json(&["inventory", "list", "--format", "json"])
 }

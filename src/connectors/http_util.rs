@@ -1,9 +1,3 @@
-//! Shared HTTP helpers: bounded client construction and sanitized error mapping.
-//!
-//! Every request has a timeout and every error is reduced to a status code and a
-//! description of the call. Response bodies are never included in errors: they
-//! can hold secret values (for example GitLab CI variables).
-
 use std::path::Path;
 use std::time::Duration;
 
@@ -13,8 +7,6 @@ use serde_json::Value;
 
 use crate::error::{Error, Result};
 
-/// Require TLS for endpoints that receive credentials. Plain HTTP is accepted
-/// only for loopback so local mock servers and local development remain usable.
 pub fn validate_endpoint(url: &str, purpose: &str) -> Result<()> {
     let parsed =
         reqwest::Url::parse(url).map_err(|_| Error::Config(format!("{purpose} URL is invalid")))?;
@@ -44,7 +36,6 @@ pub fn validate_endpoint(url: &str, purpose: &str) -> Result<()> {
     )))
 }
 
-/// Build a client with conservative timeouts and the SSI user agent.
 pub fn build_client(ca_cert: Option<&Path>, timeout: Duration) -> Result<Client> {
     let mut builder = Client::builder()
         .timeout(timeout)
@@ -63,7 +54,6 @@ pub fn build_client(ca_cert: Option<&Path>, timeout: Duration) -> Result<Client>
     Ok(builder.build()?)
 }
 
-/// Describe an HTTP status without echoing any part of the response.
 pub fn describe_status(status: StatusCode) -> String {
     let reason = match status.as_u16() {
         401 => "Unauthorized",
@@ -77,14 +67,10 @@ pub fn describe_status(status: StatusCode) -> String {
     format!("HTTP {} {reason}", status.as_u16())
 }
 
-/// Turn a non-success status into a connector error.
 pub fn status_error(what: &str, status: StatusCode) -> Error {
     Error::Connector(format!("{what}: {}", describe_status(status)))
 }
 
-/// Issue a GET with extra headers and return the status together with the JSON
-/// body (`Value::Null` when the body is not JSON). The body is handed to the
-/// caller only; it is never logged.
 pub async fn get_json(
     client: &Client,
     url: &str,
@@ -94,7 +80,6 @@ pub async fn get_json(
     Ok((status, body))
 }
 
-/// Like [`get_json`] but also returns the response headers (pagination links).
 pub async fn get_with_headers(
     client: &Client,
     url: &str,
@@ -114,7 +99,6 @@ pub async fn get_with_headers(
     Ok((status, headers, body))
 }
 
-/// Issue a GET and fail on non-success status.
 pub async fn get_json_ok(
     client: &Client,
     url: &str,
@@ -128,7 +112,6 @@ pub async fn get_json_ok(
     Ok(body)
 }
 
-/// Issue a request with an arbitrary method (Vault uses `LIST`).
 pub async fn request_json(
     client: &Client,
     method: &str,
@@ -150,7 +133,6 @@ pub async fn request_json(
     Ok((status, body))
 }
 
-/// `rel="next"` URL of a GitHub-style `Link` header.
 pub fn next_link(header: &str) -> Option<String> {
     for part in header.split(',') {
         let mut url = None;
@@ -170,7 +152,6 @@ pub fn next_link(header: &str) -> Option<String> {
     None
 }
 
-/// Read a token from the environment variable named by a source option.
 pub fn token_from_env(variable: &str) -> Result<String> {
     std::env::var(variable)
         .ok()
@@ -182,7 +163,6 @@ pub fn token_from_env(variable: &str) -> Result<String> {
         })
 }
 
-/// Build header pairs for a bearer token.
 pub fn bearer(token: &str) -> Vec<(&'static str, String)> {
     vec![(
         reqwest::header::AUTHORIZATION.as_str(),
@@ -190,7 +170,6 @@ pub fn bearer(token: &str) -> Vec<(&'static str, String)> {
     )]
 }
 
-/// Trim a trailing slash from a base URL.
 pub fn trim_slash(url: &str) -> &str {
     url.trim().trim_end_matches('/')
 }

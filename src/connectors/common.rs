@@ -1,11 +1,8 @@
-//! Helpers shared by connectors: tag extraction, timestamps and expiry hints.
-
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, NaiveDate, Utc};
 use serde_json::Value;
 
-/// Annotation and tag keys that record when a secret stops being valid.
 const EXPIRY_KEYS: &[&str] = &[
     "expires",
     "expires-at",
@@ -19,7 +16,6 @@ const EXPIRY_KEYS: &[&str] = &[
     "ssi.io/expires",
 ];
 
-/// Tags in either shape providers use: a map, or a list of key/value pairs.
 pub fn tags_of(value: Option<&Value>) -> BTreeMap<String, String> {
     let mut tags = BTreeMap::new();
     match value {
@@ -60,7 +56,6 @@ fn scalar(value: &Value) -> Option<String> {
     }
 }
 
-/// Limit stored tag values; tags are metadata and should never carry payloads.
 pub fn truncate_tags(tags: &mut BTreeMap<String, String>) {
     for value in tags.values_mut() {
         if value.chars().count() > 200 {
@@ -69,7 +64,6 @@ pub fn truncate_tags(tags: &mut BTreeMap<String, String>) {
     }
 }
 
-/// Expiry recorded in tags or annotations, if any.
 pub fn expiry_hint(tags: &BTreeMap<String, String>) -> Option<DateTime<Utc>> {
     for (key, value) in tags {
         let lower = key.to_ascii_lowercase();
@@ -82,7 +76,6 @@ pub fn expiry_hint(tags: &BTreeMap<String, String>) -> Option<DateTime<Utc>> {
     None
 }
 
-/// Parse RFC 3339, ISO 8601 or `YYYY-MM-DD` timestamps.
 pub fn flexible_date(text: &str) -> Option<DateTime<Utc>> {
     let text = text.trim();
     if let Some(stamp) = crate::models::common::parse_ts(text) {
@@ -91,7 +84,6 @@ pub fn flexible_date(text: &str) -> Option<DateTime<Utc>> {
     if let Ok(date) = NaiveDate::parse_from_str(text, "%Y-%m-%d") {
         return date.and_hms_opt(0, 0, 0).map(|time| time.and_utc());
     }
-    // Python-style cloud timestamps without a zone are UTC.
     for format in [
         "%Y-%m-%dT%H:%M:%S%.f",
         "%Y-%m-%d %H:%M:%S%.f",
@@ -104,7 +96,6 @@ pub fn flexible_date(text: &str) -> Option<DateTime<Utc>> {
     None
 }
 
-/// Decode a base64 value into transient plaintext.
 pub fn decode_base64(text: &str) -> Option<zeroize::Zeroizing<String>> {
     use base64::Engine as _;
     let decoded = base64::engine::general_purpose::STANDARD
